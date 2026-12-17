@@ -248,7 +248,7 @@ const PANEL_ART = {
     g.fillStyle = '#4a2c3a'; for (let x = 0; x < VW; x++) g.fillRect(x, 182 + Math.sin(x * 0.05) * 6 | 0, 1, 90);
     // far castle silhouette
     g.fillStyle = '#2a1830'; g.fillRect(380, 120, 40, 62); g.fillRect(372, 100, 12, 82); g.fillRect(416, 104, 12, 78); g.fillRect(392, 88, 16, 40);
-    drawCH(ctx, 'rigun_back_t', 170 + Math.min(60, t * 0.3), 236 + ((t >> 4) % 2), { sx: 0.8, sy: 0.8 });
+    drawCH(ctx, 'rigun_back_t', 170 + Math.min(60, t * 0.3), 194 + ((t >> 4) % 2), { sx: 0.8, sy: 0.8 });
   },
   sunrise(ctx, t) {
     const g = ctx; const k = Math.min(1, t / 120);
@@ -263,14 +263,14 @@ const PANEL_ART = {
   },
   warm(ctx, t) {
     PANEL_ART.sunrise(ctx, 200);
-    drawCH(ctx, 'rigun_front_t', 240, 232 + ((t >> 5) % 2));
+    drawCH(ctx, 'rigun_front_t', 240, 194 + ((t >> 5) % 2));
   },
   flee(ctx, t) {
     PANEL_ART.sunrise(ctx, 200);
     const k = Math.min(1, t / 160);
     drawCH(ctx, 'dg_head_g', 120 + k * 300, 150 - k * 120, { rot: t * 0.15, sx: 1 - k * 0.8, sy: 1 - k * 0.8 });
     if (k >= 1 && (t >> 3) % 2) { ctx.fillStyle = '#ffffff'; ctx.fillRect(420, 30, 3, 3); ctx.fillRect(418, 31, 7, 1); ctx.fillRect(421, 28, 1, 7); }
-    drawCH(ctx, 'rigun_right_t', 110, 236);
+    drawCH(ctx, 'rigun_right_t', 110, 194);
   },
 };
 
