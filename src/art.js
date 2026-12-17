@@ -679,13 +679,13 @@ function buildBackground(theme) {
     L(0.4, P => { treeLine(P, 222, 31, ['#3f7a62', '#4d8f70'], 22, 1.2); for (let y = 222; y < H; y++) for (let x = 0; x < W; x++) P.set(x, y, '#3f7a62'); }, 0.18);
     L(0.65, P => { roundTrees(P, 250, 41, ['#4f9b4f', '#3a7f43', '#2b6038', '#3a2a24', '#2a1d1a'], 26, 7); for (let y = 246; y < H; y++) for (let x = 0; x < W; x++) P.set(x, y, '#2b6038'); }, 0.28);
   } else if (theme === 'cave') {
-    L(0, P => { skyGradient(P, [[0, '#0f0b1c'], [0.5, '#1c1636'], [1, '#2b2150']], H); }, 0);
+    L(0, P => { skyGradient(P, [[0, '#120d24'], [0.5, '#221a44'], [1, '#362a62']], H); }, 0);
     L(0.15, P => {
       const R = mulberry32(5);
       // far stalactites / pillars
       for (let i = 0; i < 26; i++) {
         const x = R() * W, w = 6 + R() * 18, h = 40 + R() * 110;
-        for (let y = 0; y < h; y++) { const hw = w * (1 - y / h); for (let dx = -hw; dx <= hw; dx++) P.set(((x + dx | 0) + W) % W, y, dx < -hw * 0.4 ? '#2f2758' : '#251e48'); }
+        for (let y = 0; y < h; y++) { const hw = w * (1 - y / h); for (let dx = -hw; dx <= hw; dx++) P.set(((x + dx | 0) + W) % W, y, dx < -hw * 0.4 ? '#3a3068' : '#2c2454'); }
       }
       for (let i = 0; i < 20; i++) {
         const x = R() * W, w = 8 + R() * 22, h = 30 + R() * 90;
@@ -864,6 +864,14 @@ function buildDecor() {
 // =============================================================
 //  Procedural animated bits drawn at runtime
 // =============================================================
+function fillDisc(ctx, cx, cy, r, col, sy = 1) {
+  ctx.fillStyle = col; cx = Math.round(cx); cy = Math.round(cy); r = Math.round(r);
+  for (let dy = -r; dy <= r; dy++) { const w = Math.round(Math.sqrt(r * r - dy * dy)); ctx.fillRect(cx - w, cy + Math.round(dy * sy), w * 2, Math.max(1, Math.round(sy))); }
+}
+// soft pixel glow: 3 stepped translucent discs
+function glow(ctx, x, y, r, rgb, a = 0.12, sy = 1) {
+  for (let k = 3; k >= 1; k--) fillDisc(ctx, x, y, r * k / 3, `rgba(${rgb},${a})`, sy);
+}
 function drawFlame(ctx, x, y, t, scale = 1, cols = ['#fff3b0', '#ffcf3f', '#ff8a2e', '#c22f2f']) {
   // layered flicker flame made of pixel rows
   const h = Math.round(10 * scale);

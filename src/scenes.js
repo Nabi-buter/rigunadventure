@@ -34,6 +34,10 @@ const UI = {
   },
 };
 
+function drawSun(ctx, x, y, r, t) {
+  for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2 + t * 0.005, d = r + 8 + (i % 2) * 5; fillDisc(ctx, x + Math.cos(a) * d, y + Math.sin(a) * d, i % 2 ? 2 : 3, '#ffe68a'); }
+  fillDisc(ctx, x, y, r + 4, '#ffd84d'); fillDisc(ctx, x, y, r, '#ffc23a'); fillDisc(ctx, x - 2, y - 2, r - 4, '#ffe68a'); fillDisc(ctx, x - r * 0.35, y - r * 0.35, r * 0.3 | 0, '#fff6c0');
+}
 function drawCH(ctx, key, x, y, o = {}) {
   // draws an original-character image anchored at its feet (x,y)
   const c = CH[key]; if (!c) return;
@@ -206,8 +210,7 @@ const PANEL_ART = {
     const g = ctx; g.fillStyle = '#7cc6f0'; g.fillRect(0, 0, VW, VH);
     g.fillStyle = '#a9dcf5'; g.fillRect(0, 90, VW, 80);
     g.fillStyle = '#d7f0fa'; g.fillRect(0, 140, VW, 40);
-    const sx = 240, sy = 70; for (let r = 40; r > 0; r -= 8) { g.fillStyle = ['#fff6c0', '#ffe68a', '#ffd84d', '#ffc23a', '#ffb02e'][r / 8 - 1 | 0]; g.fillRect(sx - r, sy - r, r * 2, r * 2); }
-    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 + t * 0.01; g.fillStyle = '#ffe68a'; g.fillRect(sx + Math.cos(a) * 54 - 2 | 0, sy + Math.sin(a) * 54 - 2 | 0, 4, 4); }
+    drawSun(g, 240, 70, 30, t);
     // hills & castle
     g.fillStyle = '#5fae3c'; for (let x = 0; x < VW; x++) g.fillRect(x, 170 + Math.sin(x * 0.02) * 10 | 0, 1, 100);
     g.fillStyle = '#3c8233'; for (let x = 0; x < VW; x++) g.fillRect(x, 200 + Math.sin(x * 0.03 + 2) * 8 | 0, 1, 70);
@@ -250,8 +253,12 @@ const PANEL_ART = {
   sunrise(ctx, t) {
     const g = ctx; const k = Math.min(1, t / 120);
     g.fillStyle = mixHex('#5a6f9a', '#8fd0f5', k); g.fillRect(0, 0, VW, VH);
-    const sy = 150 - k * 80; for (let r = 46; r > 0; r -= 9) { g.fillStyle = ['#fff6c0', '#ffe68a', '#ffd84d', '#ffc23a', '#ffb02e', '#ffa02a'][r / 9 | 0]; g.fillRect(240 - r, sy - r | 0, r * 2, r * 2); }
-    g.fillStyle = mixHex('#dfe8f7', '#7fd35b', k); for (let x = 0; x < VW; x++) g.fillRect(x, 190 + Math.sin(x * 0.02) * 8 | 0, 1, 90);
+    g.fillStyle = mixHex('#9fb3d6', '#c8ecfa', k); g.fillRect(0, 100, VW, 100);
+    drawSun(g, 240, 160 - k * 90, 32, t);
+    g.fillStyle = mixHex('#c9d6ee', '#5fae3c', k); for (let x = 0; x < VW; x++) g.fillRect(x, 170 + Math.sin(x * 0.02) * 10 | 0, 1, 100);
+    g.fillStyle = mixHex('#dfe8f7', '#7fd35b', k); for (let x = 0; x < VW; x++) g.fillRect(x, 190 + Math.sin(x * 0.03 + 2) * 8 | 0, 1, 90);
+    g.fillStyle = mixHex('#b9c7e2', '#e8e2d0', k); g.fillRect(330, 130, 50, 50); g.fillRect(322, 112, 14, 68); g.fillRect(374, 112, 14, 68); g.fillRect(345, 100, 20, 40);
+    g.fillStyle = mixHex('#8a9cc0', '#c94a5a', k); g.fillRect(320, 105, 18, 7); g.fillRect(372, 105, 18, 7); g.fillRect(343, 93, 24, 7);
     if (k >= 1) for (let i = 0; i < 20; i++) { const x = (i * 41) % VW, y = 200 + (i * 13) % 50; g.fillStyle = ['#ff8fb0', '#ffe36b', '#ffffff'][i % 3]; g.fillRect(x, y, 2, 2); }
   },
   warm(ctx, t) {
@@ -411,7 +418,7 @@ class MapScene {
     Text.draw(ctx, L({ ko: '←→ 선택   Z 출발   X 타이틀', en: '←→ Select   Z Go   X Title' }), VW - 14, VH - 20, { size: 9, color: INK, align: 'right' });
   }
 }
-const rankColor = r => ({ S: '#ffe36b', A: '#7ef0ff', B: '#9ee063', C: '#f6ecd2' }[r] || '#fff');
+const rankColor = r => ({ S: '#ffcf3f', A: '#36b5e0', B: '#5fae3c', C: '#b0876a' }[r] || '#fff');
 
 // =============================================================
 //  GAME SCENE
@@ -468,6 +475,7 @@ class GameScene {
       Game.tiles = bakeLevelTiles(lv);
       sfx('impact'); addShake(6); Audio2.stop();
       Game.cutscene = true; p.vx = 0; p.face = 1;
+      Game.checkpoint = { x: B.arena.x + 56, y: B.floorY - p.h }; // falls during the fight respawn inside the arena
       B.setState('intro');
       this.bossT = 0;
     }

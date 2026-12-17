@@ -60,7 +60,7 @@ class Boss {
   constructor(x, y) {
     this.arena = { x: x, y: y }; // camera top-left
     this.floorY = y + 14 * TS;
-    this.maxHp = 14; this.hp = this.maxHp;
+    this.maxHp = 18; this.hp = this.maxHp;
     this.reset(true);
   }
   reset(first) {
@@ -71,13 +71,13 @@ class Boss {
     this.fist = { x: ax + 110, y: ay + 150, vx: 0, vy: 0, state: 'idle', t: 0, rot: 0 };
     this.fing = { x: ax + VW - 110, y: ay + 150, state: 'idle', t: 0, rot: 0, aim: 0, charge: 0 };
     this.state = first ? 'wait' : 'idle'; this.st = 0; this.t = 0; this.flash = 0; this.fflash = 0;
-    this.queue = []; this.bubble = null; this.phase = this.hp <= 4 ? 3 : this.hp <= 9 ? 2 : 1;
+    this.queue = []; this.bubble = null; this.phase = this.hp <= 6 ? 3 : this.hp <= 12 ? 2 : 1;
     this.dizzy = 0;
-    if (!first) { this.hp = Math.min(this.maxHp, this.hp + 3); this.phase = this.hp <= 4 ? 3 : this.hp <= 9 ? 2 : 1; }
+    if (!first) this.phase = this.hp <= 6 ? 3 : this.hp <= 12 ? 2 : 1; // damage dealt is kept when Rigun falls
   }
   say(ko, en, t = 90) { this.bubble = { text: { ko, en }, t }; }
   setState(s) { this.state = s; this.st = 0; }
-  get headR() { return 38; }
+  get headR() { return this.state === 'ram' ? 28 : 32; }
   headHits(p) { const dx = clamp(this.hx, p.x, p.x + p.w) - this.hx, dy = clamp(this.hy, p.y, p.y + p.h) - this.hy; return dx * dx + dy * dy < this.headR * this.headR; }
   fistBox() { return { x: this.fist.x - 22, y: this.fist.y - 18, w: 44, h: 36 }; }
   fingBox() { return { x: this.fing.x - 18, y: this.fing.y - 24, w: 36, h: 48 }; }
@@ -88,7 +88,7 @@ class Boss {
     const lines = [['아얏!', 'Ow!'], ['이 자식이!', 'You punk!'], ['반칙이야!', 'No fair!'], ['내 코!!', 'My nose!!'], ['크윽...', 'Ugh...']];
     const l = lines[irnd(0, lines.length - 1)]; this.say(l[0], l[1], 60);
     if (this.hp <= 0) { this.die(); return; }
-    const np = this.hp <= 4 ? 3 : this.hp <= 9 ? 2 : 1;
+    const np = this.hp <= 6 ? 3 : this.hp <= 12 ? 2 : 1;
     if (np !== this.phase) {
       this.phase = np; this.queue = [];
       if (np === 2) this.say('좋아... 이제 진심이다!', 'Fine... now I\'m serious!', 110);
@@ -215,7 +215,7 @@ class Boss {
         const side = this.ramSide ?? (this.ramSide = p.cx < ax + VW / 2 ? 1 : -1);
         const tx = side > 0 ? ax + VW - 60 : ax + 60;
         if (this.st < 60) {
-          this.hx = lerp(this.hx, tx, 0.07); this.hy = lerp(this.hy, this.floorY - 42, 0.07);
+          this.hx = lerp(this.hx, tx, 0.07); this.hy = lerp(this.hy, this.floorY - 30, 0.07);
           this.hrot = lerp(this.hrot, -side * 0.25, 0.1);
           if (this.st === 30) { this.say('비켜라아아!', 'Outta my waaay!', 50); sfx('roar'); }
           if (this.st > 40) this.hx += this.st % 2 ? 2 : -2;
@@ -343,6 +343,6 @@ class Boss {
     ctx.fillStyle = '#ffffff'; ctx.fillRect(x, y, Math.round(w * this.hpShow), 6);
     ctx.fillStyle = '#e8364f'; ctx.fillRect(x, y, Math.round(w * k), 6);
     ctx.fillStyle = '#ff8090'; ctx.fillRect(x, y, Math.round(w * k), 2);
-    for (const t of [4, 9]) { ctx.fillStyle = INK; ctx.fillRect(x + Math.round(w * t / this.maxHp), y, 1, 6); }
+    for (const t of [6, 12]) { ctx.fillStyle = INK; ctx.fillRect(x + Math.round(w * t / this.maxHp), y, 1, 6); }
   }
 }

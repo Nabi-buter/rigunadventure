@@ -20,6 +20,7 @@ class Particles {
     for (const p of this.list) {
       p.t++; p.vy += p.g; p.vx *= p.drag; p.vy *= p.drag; p.x += p.vx; p.y += p.vy;
       if (p.spin) p.a = (p.a || 0) + p.spin;
+      if (p.kind === 'leaf') p.x += Math.sin(p.t * 0.05 + p.sway) * 0.5;
       if (p.floor !== undefined && p.y > p.floor) { p.y = p.floor; p.vy *= -0.4; p.vx *= 0.7; }
     }
     this.list = this.list.filter(p => p.t < p.life);
@@ -43,6 +44,8 @@ class Particles {
       }
       let s = p.size;
       if (p.kind === 'puff') s = Math.max(1, Math.round(p.size * (0.4 + k)));
+      if (p.kind === 'leaf') { ctx.fillStyle = p.col; if ((p.t >> 4) % 2) ctx.fillRect(x, y, 2, 1); else ctx.fillRect(x, y, 1, 2); continue; }
+      if (p.kind === 'mote') { ctx.globalAlpha = Math.min(1, k * 2) * (0.5 + 0.5 * Math.sin(p.t * 0.1 + p.sway)); ctx.fillStyle = p.col; ctx.fillRect(x, y, 1, 1); if (p.big) { ctx.globalAlpha *= 0.4; ctx.fillRect(x - 1, y, 3, 1); ctx.fillRect(x, y - 1, 1, 3); } ctx.globalAlpha = 1; continue; }
       if (p.kind === 'spark') { ctx.fillStyle = p.col; ctx.fillRect(x, y, 1, 1); if (k > 0.5) { ctx.fillRect(x - 1, y, 3, 1); ctx.fillRect(x, y - 1, 1, 3); } continue; }
       if (p.kind === 'glow') { ctx.globalAlpha = k; }
       ctx.fillStyle = p.col;
@@ -676,7 +679,7 @@ class Shard extends Ent {
   draw(ctx, cx, cy) {
     const x = Math.round(this.x - cx), y = Math.round(this.y - cy + Math.sin(this.t * 0.06) * 2);
     // glow halo
-    ctx.fillStyle = 'rgba(255,214,90,0.18)'; ctx.fillRect(x - 3, y - 3, 19, 19); ctx.fillRect(x - 1, y - 5, 15, 23); ctx.fillRect(x - 5, y - 1, 23, 15);
+    glow(ctx, x + 6, y + 6, 13 + Math.sin(this.t * 0.1), '255,214,90', 0.14);
     ctx.drawImage(this.got ? SPR.shardEmpty : SPR.shard, x, y);
   }
 }
@@ -696,7 +699,7 @@ class SunEmber extends Ent {
   }
   draw(ctx, cx, cy) {
     const x = Math.round(this.cx - cx), y = Math.round(this.cy - cy + Math.sin(this.t * 0.08) * 2), r = 9 + Math.sin(this.t * 0.2);
-    ctx.fillStyle = 'rgba(255,220,120,0.25)'; ctx.fillRect(x - r * 2, y - r, r * 4, r * 2); ctx.fillRect(x - r, y - r * 2, r * 2, r * 4);
+    glow(ctx, x, y, r * 2.2, '255,220,120', 0.2);
     drawFlame(ctx, x, y + 7, this.t, 1.6, ['#ffffff', '#fff3b0', '#ffcf3f', '#ff8a2e']);
   }
 }
@@ -728,7 +731,7 @@ class Campfire extends Ent {
     ctx.fillStyle = '#c98f52'; ctx.fillRect(x - 8, y - 6, 2, 3); ctx.fillRect(x + 6, y - 6, 2, 3);
     if (this.lit) {
       // warm light pool
-      ctx.fillStyle = 'rgba(255,170,70,0.10)'; ctx.fillRect(x - 30, y - 2, 60, 3); ctx.fillRect(x - 22, y - 30, 44, 28);
+      glow(ctx, x, y - 12, 30 + Math.sin(this.t * 0.2) * 1.5, '255,170,70', 0.09);
       drawFlame(ctx, x, y - 6, this.t, 1.5);
     } else {
       ctx.fillStyle = '#3c3747'; ctx.fillRect(x - 3, y - 9, 6, 2);
@@ -870,7 +873,6 @@ const Game = {
     this.checkpoint = { x: start.x, y: start.y };
     this.tiles = bakeLevelTiles(lv);
     this.bg = buildBackground(def.theme);
-    this.ambient = [];
     this.camSnap = true;
     if (def.boss) this.boss = new Boss(def.boss.x * TS, def.boss.y * TS);
   },
@@ -949,8 +951,16 @@ const Game = {
     }
     for (const s of this.signs) s.update();
     if (this.boss) this.boss.update(lv);
+    this.ambient();
     this.fx.update();
     this.updateCamera();
+  },
+  ambient() {
+    const th = this.level.theme, cx = this.camX, cy = this.camY, f = Engine.frame;
+    if (th === 'forest' && f % 18 === 0) this.fx.add({ x: cx + rnd(0, VW + 80), y: cy - 4, vx: -rnd(0.2, 0.6), vy: rnd(0.25, 0.5), life: 600, kind: 'leaf', sway: rnd(0, 6), col: ['#8fd14f', '#c8f27a', '#ffcf3f', '#e8863a'][irnd(0, 3)] });
+    if (th === 'forest' && f % 40 === 0) this.fx.add({ x: cx + rnd(0, VW), y: cy + rnd(VH * 0.4, VH * 0.85), vx: rnd(-0.2, 0.2), vy: -rnd(0.05, 0.2), life: 200, kind: 'mote', sway: rnd(0, 6), col: '#fff6a0', big: true });
+    if (th === 'cave' && f % 6 === 0) this.fx.add({ x: cx + rnd(0, VW), y: cy + rnd(0, VH), vx: rnd(-0.1, 0.1), vy: -rnd(0.05, 0.25), life: irnd(120, 240), kind: 'mote', sway: rnd(0, 6), col: Math.random() < 0.6 ? '#7ef0ff' : '#c9a6ff', big: Math.random() < 0.3 });
+    if ((th === 'castle' || th === 'throne') && f % 8 === 0) this.fx.add({ x: cx + rnd(0, VW), y: cy + VH + 2, vx: rnd(-0.3, 0.3), vy: -rnd(0.4, 1), life: irnd(150, 300), kind: 'mote', sway: rnd(0, 6), col: Math.random() < 0.6 ? '#ff8a2e' : '#ffcf3f' });
   },
   clearStage() {
     this.cleared = true; const p = this.player;
