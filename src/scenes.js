@@ -1,634 +1,463 @@
-// =============================================================
-//  SCENES: boot, title, story, world map, game, results, ending
-// =============================================================
 'use strict';
+// ---------------------------------------------------------------------------
+// Front-end scenes: title, story, options, stage select, results, ending.
+// ---------------------------------------------------------------------------
 
-// ---------------- UI helpers ----------------
-const UI = {
-  panel(ctx, x, y, w, h, fill = '#f6ecd2', edge = '#d9c59c') {
-    ctx.fillStyle = INK; ctx.fillRect(x - 2, y - 1, w + 4, h + 2); ctx.fillRect(x - 1, y - 2, w + 2, h + 4);
-    ctx.fillStyle = fill; ctx.fillRect(x, y, w, h);
-    ctx.fillStyle = edge; ctx.fillRect(x, y + h - 2, w, 2); ctx.fillRect(x + w - 2, y, 2, h);
-    ctx.fillStyle = '#ffffff'; ctx.globalAlpha = 0.5; ctx.fillRect(x, y, w, 1); ctx.fillRect(x, y, 1, h); ctx.globalAlpha = 1;
-  },
-  darkPanel(ctx, x, y, w, h) { this.panel(ctx, x, y, w, h, '#2a1f3a', '#1b1424'); },
-  cursor(ctx, x, y) { const b = (Engine.frame >> 3) % 2; ctx.drawImage(SPR.gemIcon, x - 12 + b, y + 2); },
-  menu(ctx, items, sel, x, y, o = {}) {
-    items.forEach((it, i) => {
-      const on = i === sel, col = it.disabled ? '#8b8396' : on ? (o.on || '#ffe36b') : (o.off || '#f6ecd2');
-      Text.draw(ctx, L(it.label), x, y + i * (o.gap || 16), { color: col, outline: INK, align: o.align });
-      if (on) UI.cursor(ctx, o.align === 'center' ? x - Text.width(L(it.label)) / 2 : x, y + i * (o.gap || 16));
-    });
-  },
-  bigTitle(ctx, str, x, y, cols = ['#ffe36b', '#ff9a3c', '#8e1e33']) {
-    // chunky outlined logo text
-    const sz = 33;
-    for (const [ox, oy] of [[0, 6], [3, 6], [-3, 6]]) Text.draw(ctx, str, x + ox, y + oy, { size: sz, color: INK, align: 'center' });
-    Text.draw(ctx, str, x, y + 3, { size: sz, color: cols[2], outline: INK, align: 'center' });
-    Text.draw(ctx, str, x, y, { size: sz, color: cols[0], outline: INK, align: 'center' });
-    // highlight band
-    const w = Text.width(str, sz);
-    ctx.save(); ctx.beginPath(); ctx.rect(x - w / 2, y + 20, w, 14); ctx.clip();
-    Text.draw(ctx, str, x, y, { size: sz, color: cols[1], align: 'center' });
-    ctx.restore();
-  },
-};
-
-function drawSun(ctx, x, y, r, t) {
-  for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2 + t * 0.005, d = r + 8 + (i % 2) * 5; fillDisc(ctx, x + Math.cos(a) * d, y + Math.sin(a) * d, i % 2 ? 2 : 3, '#ffe68a'); }
-  fillDisc(ctx, x, y, r + 4, '#ffd84d'); fillDisc(ctx, x, y, r, '#ffc23a'); fillDisc(ctx, x - 2, y - 2, r - 4, '#ffe68a'); fillDisc(ctx, x - r * 0.35, y - r * 0.35, r * 0.3 | 0, '#fff6c0');
-}
-function drawCH(ctx, key, x, y, o = {}) {
-  // draws an original-character image anchored at its feet (x,y)
-  const c = CH[key]; if (!c) return;
-  ctx.save(); ctx.translate(Math.round(x), Math.round(y));
-  if (o.rot) ctx.rotate(o.rot);
-  if (o.sx || o.sy) ctx.scale(o.sx || 1, o.sy || 1);
-  if (o.alpha !== undefined) ctx.globalAlpha = o.alpha;
-  ctx.drawImage(o.white ? c.white : o.dark ? c.dark : c.img, -Math.round(c.ax), -Math.round(c.ay));
-  ctx.restore();
-}
-
-// ---------------- Settings overlay ----------------
-class SettingsMenu {
-  constructor(onClose) { this.sel = 0; this.onClose = onClose; }
-  items() {
-    const s = Save.data.settings, onoff = v => v ? 'ON' : 'OFF', bar = v => '■'.repeat(Math.round(v * 10)) + '□'.repeat(10 - Math.round(v * 10));
-    return [
-      { label: { ko: '음악      ' + bar(s.music), en: 'Music     ' + bar(s.music) }, k: 'music' },
-      { label: { ko: '효과음    ' + bar(s.sfx), en: 'Sound     ' + bar(s.sfx) }, k: 'sfx' },
-      { label: { ko: '화면 흔들림   ' + onoff(s.shake), en: 'Screen shake  ' + onoff(s.shake) }, k: 'shake' },
-      { label: { ko: '언어          한국어', en: 'Language      English' }, k: 'lang' },
-      { label: { ko: '쉬움 모드(하트 5)  ' + onoff(s.assist), en: 'Assist (5 hearts) ' + onoff(s.assist) }, k: 'assist' },
-      { label: { ko: '돌아가기', en: 'Back' }, k: 'back' },
-    ];
-  }
-  update() {
-    const its = this.items(), s = Save.data.settings;
-    if (Input.pressed('up')) { this.sel = (this.sel + its.length - 1) % its.length; sfx('move'); }
-    if (Input.pressed('down')) { this.sel = (this.sel + 1) % its.length; sfx('move'); }
-    const k = its[this.sel].k, dx = (Input.pressed('right') ? 1 : 0) - (Input.pressed('left') ? 1 : 0);
-    const act = Input.pressed('jump') || (Input.pressed('ok') && !Input.pressed('pause'));
-    if (k === 'music' || k === 'sfx') { if (dx) { s[k] = clamp(Math.round((s[k] + dx * 0.1) * 10) / 10, 0, 1); Audio2.applyVolume(); sfx('move'); } }
-    else if ((dx || act) && k === 'shake') { s.shake = !s.shake; sfx('select'); }
-    else if ((dx || act) && k === 'lang') { s.lang = s.lang === 'ko' ? 'en' : 'ko'; sfx('select'); }
-    else if ((dx || act) && k === 'assist') { s.assist = !s.assist; sfx('select'); }
-    else if (act && k === 'back') { Save.write(); sfx('back'); this.onClose(); return; }
-    if (Input.pressed('back') && !Input.pressed('jump')) { Save.write(); sfx('back'); this.onClose(); }
-  }
-  draw(ctx) {
-    ctx.fillStyle = 'rgba(11,9,16,0.7)'; ctx.fillRect(0, 0, VW, VH);
-    const w = 260, h = 130, x = (VW - w) >> 1, y = (VH - h) >> 1;
-    UI.darkPanel(ctx, x, y, w, h);
-    Text.draw(ctx, L({ ko: '설정', en: 'Settings' }), VW / 2, y + 6, { color: '#ffe36b', outline: INK, align: 'center' });
-    UI.menu(ctx, this.items(), this.sel, x + 26, y + 26, { gap: 16 });
-  }
-}
-
-// ---------------- Dialogue box with portraits ----------------
-class Dialogue {
-  constructor(lines, onDone) { this.lines = lines; this.i = 0; this.c = 0; this.onDone = onDone; this.done = false; this.t = 0; }
-  get line() { return this.lines[this.i]; }
-  update() {
-    this.t++;
-    const full = L(this.line.text);
-    if (this.c < full.length) { this.c += 0.8; if (this.t % 3 === 0) sfx('blip'); }
-    if (Input.pressed('jump') || Input.pressed('ok') || Input.pressed('dash')) {
-      if (this.c < full.length) this.c = full.length;
-      else { this.i++; this.c = 0; sfx('move'); if (this.i >= this.lines.length) { this.done = true; this.onDone && this.onDone(); } }
-    }
-  }
-  draw(ctx) {
-    if (this.done) return;
-    const ln = this.line, full = L(ln.text), shown = full.slice(0, Math.floor(this.c));
-    const bx = 10, bw = VW - 20, bh = 62, by = VH - bh - 8;
-    UI.panel(ctx, bx, by, bw, bh);
-    let tx = bx + 10;
-    if (ln.who !== 'narr') {
-      const pw = 54, ph = bh - 10;
-      ctx.fillStyle = ln.who === 'rigun' ? '#bcd3ee' : '#f2c0c8'; ctx.fillRect(bx + 5, by + 5, pw, ph);
-      ctx.save(); ctx.beginPath(); ctx.rect(bx + 5, by + 5, pw, ph); ctx.clip();
-      if (ln.who === 'rigun') drawCH(ctx, 'rigun_front_p', bx + 5 + pw / 2 - 1, by + 5 + 84 + (ln.mood === 'shiver' && (this.t >> 1) % 2 ? 1 : 0));
-      else { const c = CH.dg_head_p; ctx.drawImage(c.img, bx + 5 + (pw - c.w) / 2 | 0, by + 6 + (ln.mood === 'laugh' ? ((this.t >> 3) % 2) : 0)); }
-      ctx.restore();
-      ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.strokeRect(bx + 4.5, by + 4.5, pw + 1, ph + 1);
-      tx = bx + pw + 14;
-      const name = ln.who === 'rigun' ? L({ ko: '리건', en: 'Rigun' }) : L({ ko: '마왕 동규', en: 'Dounggyu' });
-      Text.draw(ctx, name, tx, by + 5, { color: ln.who === 'rigun' ? '#2c5a9a' : '#b82e45' });
-    }
-    const lines = Text.wrap(shown, bx + bw - tx - 10, 11);
-    lines.forEach((l, i) => Text.draw(ctx, l, tx, by + (ln.who === 'narr' ? 8 : 21) + i * 13, { color: '#3a2a24' }));
-    if (this.c >= full.length && (this.t >> 4) % 2) { ctx.fillStyle = '#3a2a24'; ctx.fillRect(bx + bw - 14, by + bh - 10, 6, 3); ctx.fillRect(bx + bw - 13, by + bh - 7, 4, 1); }
-  }
-}
-
-// =============================================================
-//  BOOT
-// =============================================================
-class BootScene {
-  constructor() { this.t = 0; this.ready = false; }
-  enter() { const go = () => { Text.cache.clear(); this.ready = true; }; Promise.all([document.fonts.load('12px Galmuri11'), document.fonts.load('10px Galmuri9')]).then(go, go); }
-  update() {
-    this.t++;
-    if (this.ready && this.t > 40) setScene(new TitleScene(), true);
-  }
-  draw(ctx) {
-    ctx.fillStyle = '#0b0910'; ctx.fillRect(0, 0, VW, VH);
-    if (this.ready) Text.draw(ctx, 'Rigun Adventure', VW / 2, VH / 2 - 6, { color: '#5d566a', align: 'center' });
-  }
-}
-
-// =============================================================
-//  TITLE
-// =============================================================
-class TitleScene {
-  constructor() { this.t = 0; this.stage = 'press'; this.sel = 0; this.bg = buildBackground('forest'); this.settings = null; this.snow = []; }
-  enter() { Audio2.play('title'); }
-  items() {
-    const started = Save.data.introSeen;
-    return [
-      { label: started ? { ko: '이어하기', en: 'Continue' } : { ko: '모험 시작', en: 'Start Adventure' }, k: 'start' },
-      { label: { ko: '처음부터', en: 'New Game' }, k: 'new', disabled: !started },
-      { label: { ko: '설정', en: 'Settings' }, k: 'settings' },
-    ];
-  }
-  update() {
-    this.t++;
-    if (this.t % 4 === 0) this.snow.push({ x: rnd(0, VW + 60), y: -4, vx: -rnd(0.2, 0.6), vy: rnd(0.4, 0.9), s: Math.random() < 0.3 ? 2 : 1 });
-    for (const f of this.snow) { f.x += f.vx + Math.sin((this.t + f.y) * 0.03) * 0.2; f.y += f.vy; }
-    this.snow = this.snow.filter(f => f.y < VH);
-    if (this.settings) { this.settings.update(); return; }
-    if (Transition.active) return;
-    if (this.stage === 'press') { if (Input.anyPressed && this.t > 30) { this.stage = 'menu'; sfx('select'); } return; }
-    const its = this.items();
-    if (Input.pressed('up')) { do { this.sel = (this.sel + its.length - 1) % its.length; } while (its[this.sel].disabled); sfx('move'); }
-    if (Input.pressed('down')) { do { this.sel = (this.sel + 1) % its.length; } while (its[this.sel].disabled); sfx('move'); }
-    if (Input.pressed('ok') || Input.pressed('jump')) {
-      const k = its[this.sel].k; sfx('select');
-      if (k === 'start') setScene(Save.data.introSeen ? new MapScene() : new StoryScene(STORY_INTRO, () => { Save.data.introSeen = true; Save.write(); setScene(new MapScene()); }));
-      else if (k === 'new') { Save.reset(); setScene(new StoryScene(STORY_INTRO, () => { Save.data.introSeen = true; Save.write(); setScene(new MapScene()); })); }
-      else if (k === 'settings') this.settings = new SettingsMenu(() => { this.settings = null; });
-    }
-  }
-  draw(ctx) {
-    const t = this.t;
-    for (const l of this.bg) { const w = l.img.width, ox = -Math.round((t * 0.6 * l.f) % w); for (let x = ox; x < VW; x += w) ctx.drawImage(l.img, x, 0); }
-    // cold tint: the sun has been stolen
-    ctx.fillStyle = 'rgba(40,60,120,0.28)'; ctx.fillRect(0, 0, VW, VH);
-    // ground strip
-    ctx.fillStyle = '#2b6038'; ctx.fillRect(0, 238, VW, 32);
-    ctx.fillStyle = '#e8f1ff'; ctx.fillRect(0, 236, VW, 3);
-    ctx.fillStyle = '#c3d3ea'; ctx.fillRect(0, 239, VW, 1);
-    ctx.fillStyle = '#3c8233'; for (let x = 0; x < VW; x += 3) ctx.fillRect(x, 240 + ((x * 7) % 5), 2, 1);
-    // Dounggyu looming in the sky
-    const dy = Math.sin(t * 0.03) * 4;
-    ctx.globalAlpha = 0.9; drawCH(ctx, 'dg_full', 92, 128 + dy); ctx.globalAlpha = 1;
-    // Rigun, shivering
-    const shiv = (t % 120 > 90) ? ((t >> 1) % 2 ? 1 : -1) : 0;
-    drawCH(ctx, 'rigun_front_t', 378 + shiv, 242 + ((t >> 5) % 2));
-    // snow
-    ctx.fillStyle = '#ffffff';
-    for (const f of this.snow) ctx.fillRect(Math.round(f.x), Math.round(f.y), f.s, f.s);
-    // logo
-    UI.bigTitle(ctx, 'RIGUN', 240, 24 + Math.round(Math.sin(t * 0.05) * 2));
-    Text.draw(ctx, 'ADVENTURE', 240, 66, { size: 22, color: '#bfe9ff', outline: INK, align: 'center' });
-    Text.draw(ctx, L({ ko: '- 리건의 모험 -', en: '- The Arms-Crossed Hero -' }), 240, 94, { color: '#ffffff', outline: INK, align: 'center' });
-    if (this.stage === 'press') {
-      if ((t >> 5) % 2 === 0) Text.draw(ctx, L({ ko: '아무 키나 누르세요', en: 'Press any key' }), 240, 196, { color: '#ffe36b', outline: INK, align: 'center' });
-    } else UI.menu(ctx, this.items(), this.sel, 240, 168, { align: 'center', gap: 17 });
-    Text.draw(ctx, 'v1.0', VW - 4, VH - 12, { size: 9, color: '#9fb0c8', align: 'right' });
-    if (this.settings) this.settings.draw(ctx);
-  }
-}
-
-// =============================================================
-//  STORY (illustrated panels with typewriter captions)
-// =============================================================
-const PANEL_ART = {
-  kingdom(ctx, t) {
-    // a bright kingdom under a golden sun
-    const g = ctx; g.fillStyle = '#7cc6f0'; g.fillRect(0, 0, VW, VH);
-    g.fillStyle = '#a9dcf5'; g.fillRect(0, 90, VW, 80);
-    g.fillStyle = '#d7f0fa'; g.fillRect(0, 140, VW, 40);
-    drawSun(g, 240, 70, 30, t);
-    // hills & castle
-    g.fillStyle = '#5fae3c'; for (let x = 0; x < VW; x++) g.fillRect(x, 170 + Math.sin(x * 0.02) * 10 | 0, 1, 100);
-    g.fillStyle = '#3c8233'; for (let x = 0; x < VW; x++) g.fillRect(x, 200 + Math.sin(x * 0.03 + 2) * 8 | 0, 1, 70);
-    g.fillStyle = '#e8e2d0'; g.fillRect(300, 120, 60, 60); g.fillRect(292, 100, 16, 80); g.fillRect(352, 100, 16, 80); g.fillRect(320, 86, 20, 40);
-    g.fillStyle = '#c94a5a'; g.fillRect(290, 92, 20, 8); g.fillRect(350, 92, 20, 8); g.fillRect(318, 78, 24, 8);
-    g.fillStyle = '#3a2a24'; g.fillRect(324, 150, 12, 30);
-  },
-  theft(ctx, t) {
-    const g = ctx; g.fillStyle = '#1a0f2e'; g.fillRect(0, 0, VW, VH);
-    g.fillStyle = '#2a1640'; for (let y = 0; y < VH; y += 4) if ((y >> 2) % 3 === 0) g.fillRect(0, y, VW, 2);
-    const s = 1 + Math.sin(t * 0.1) * 0.02;
-    drawCH(ctx, 'dg_full', 240, 190 + Math.sin(t * 0.08) * 3, { sx: s * 1.4, sy: s * 1.4 });
-    // the stolen sun ember in his grip
-    drawFlame(ctx, 152, 176, t, 2.2, ['#ffffff', '#fff3b0', '#ffcf3f', '#ff8a2e']);
-    if ((t >> 4) % 2) Text.draw(ctx, L({ ko: '크크크...', en: 'Hehehe...' }), 330, 60, { color: '#ff8090', outline: INK });
-  },
-  winter(ctx, t) {
-    const g = ctx; g.fillStyle = '#5a6f9a'; g.fillRect(0, 0, VW, VH);
-    g.fillStyle = '#7c90b8'; g.fillRect(0, 120, VW, 150);
-    g.fillStyle = '#dfe8f7'; for (let x = 0; x < VW; x++) g.fillRect(x, 190 + Math.sin(x * 0.02) * 8 | 0, 1, 90);
-    g.fillStyle = '#b9c7e2'; g.fillRect(300, 130, 60, 60); g.fillRect(292, 110, 16, 80); g.fillRect(352, 110, 16, 80);
-    g.fillStyle = '#ffffff'; for (let i = 0; i < 120; i++) { const x = (i * 97 + t * (0.5 + (i % 3) * 0.3)) % VW, y = (i * 53 + t * (0.8 + (i % 4) * 0.2)) % VH; g.fillRect(x | 0, y | 0, i % 5 ? 1 : 2, i % 5 ? 1 : 2); }
-  },
-  rigun(ctx, t) {
-    const g = ctx; g.fillStyle = '#28324d'; g.fillRect(0, 0, VW, VH);
-    g.fillStyle = '#323e5e'; g.fillRect(0, 200, VW, 70);
-    g.fillStyle = '#ffffff'; for (let i = 0; i < 60; i++) { const x = (i * 97 + t * 0.4) % VW, y = (i * 53 + t * 0.9) % VH; g.fillRect(x | 0, y | 0, 1, 1); }
-    const shiv = (t >> 1) % 2 ? 1 : 0;
-    drawCH(ctx, 'rigun_front_t', 240 + shiv, 194);
-    for (let i = 0; i < 3; i++) { const k = ((t + i * 20) % 60) / 60; g.globalAlpha = 1 - k; g.fillStyle = '#ffffff'; g.fillRect(262 + k * 14 | 0, 118 - k * 16 | 0, 2 + k * 3 | 0, 2 + k * 3 | 0); g.globalAlpha = 1; }
-  },
-  depart(ctx, t) {
-    const g = ctx; g.fillStyle = '#f2b36a'; g.fillRect(0, 0, VW, VH);
-    g.fillStyle = '#e48a5a'; g.fillRect(0, 90, VW, 60); g.fillStyle = '#b95f58'; g.fillRect(0, 150, VW, 40);
-    g.fillStyle = '#4a2c3a'; for (let x = 0; x < VW; x++) g.fillRect(x, 182 + Math.sin(x * 0.05) * 6 | 0, 1, 90);
-    // far castle silhouette
-    g.fillStyle = '#2a1830'; g.fillRect(380, 120, 40, 62); g.fillRect(372, 100, 12, 82); g.fillRect(416, 104, 12, 78); g.fillRect(392, 88, 16, 40);
-    drawCH(ctx, 'rigun_back_t', 170 + Math.min(60, t * 0.3), 194 + ((t >> 4) % 2), { sx: 0.8, sy: 0.8 });
-  },
-  sunrise(ctx, t) {
-    const g = ctx; const k = Math.min(1, t / 120);
-    g.fillStyle = mixHex('#5a6f9a', '#8fd0f5', k); g.fillRect(0, 0, VW, VH);
-    g.fillStyle = mixHex('#9fb3d6', '#c8ecfa', k); g.fillRect(0, 100, VW, 100);
-    drawSun(g, 240, 160 - k * 90, 32, t);
-    g.fillStyle = mixHex('#c9d6ee', '#5fae3c', k); for (let x = 0; x < VW; x++) g.fillRect(x, 170 + Math.sin(x * 0.02) * 10 | 0, 1, 100);
-    g.fillStyle = mixHex('#dfe8f7', '#7fd35b', k); for (let x = 0; x < VW; x++) g.fillRect(x, 190 + Math.sin(x * 0.03 + 2) * 8 | 0, 1, 90);
-    g.fillStyle = mixHex('#b9c7e2', '#e8e2d0', k); g.fillRect(330, 130, 50, 50); g.fillRect(322, 112, 14, 68); g.fillRect(374, 112, 14, 68); g.fillRect(345, 100, 20, 40);
-    g.fillStyle = mixHex('#8a9cc0', '#c94a5a', k); g.fillRect(320, 105, 18, 7); g.fillRect(372, 105, 18, 7); g.fillRect(343, 93, 24, 7);
-    if (k >= 1) for (let i = 0; i < 20; i++) { const x = (i * 41) % VW, y = 200 + (i * 13) % 50; g.fillStyle = ['#ff8fb0', '#ffe36b', '#ffffff'][i % 3]; g.fillRect(x, y, 2, 2); }
-  },
-  warm(ctx, t) {
-    PANEL_ART.sunrise(ctx, 200);
-    drawCH(ctx, 'rigun_front_t', 240, 194 + ((t >> 5) % 2));
-  },
-  flee(ctx, t) {
-    PANEL_ART.sunrise(ctx, 200);
-    const k = Math.min(1, t / 160);
-    drawCH(ctx, 'dg_head_g', 120 + k * 300, 150 - k * 120, { rot: t * 0.15, sx: 1 - k * 0.8, sy: 1 - k * 0.8 });
-    if (k >= 1 && (t >> 3) % 2) { ctx.fillStyle = '#ffffff'; ctx.fillRect(420, 30, 3, 3); ctx.fillRect(418, 31, 7, 1); ctx.fillRect(421, 28, 1, 7); }
-    drawCH(ctx, 'rigun_right_t', 110, 194);
-  },
-};
-
-const STORY_INTRO = [
-  { art: 'kingdom', text: { ko: '햇살 가득한 마법의 왕국, 루미나.\n하늘엔 언제나 "태양의 불씨"가 빛나고 있었다.', en: 'Lumina, a magical kingdom full of sunshine.\nThe "Sun Ember" always shone in its sky.' } },
-  { art: 'theft', text: { ko: '그러던 어느 날, 장난꾸러기 마왕 동규가\n태양의 불씨를 몽땅 훔쳐 가 버렸다!', en: 'Then one day, the prankster Demon King Dounggyu\nstole the Sun Ember!' } },
-  { art: 'winter', text: { ko: '태양을 잃은 왕국은 꽁꽁 얼어붙었다.\n영원한 겨울의 시작이었다.', en: 'Without its sun, the kingdom froze solid.\nAn eternal winter began.' } },
-  { art: 'rigun', text: { ko: '그리고 여기, 너무 추워서\n팔짱을 풀 수 없게 된 남자가 있었으니...', en: 'And here stands a man so cold\nhe can no longer uncross his arms...' } },
-  { art: 'rigun', who: 'rigun', text: { ko: '...추워.\n동규 이 자식, 가만 안 둔다.', en: '...Cold.\nDounggyu, you\'re gonna get it.' } },
-  { art: 'depart', text: { ko: '용사 리건. 머리 하나, 엉덩이 하나로\n태양을 되찾으러 떠난다!', en: 'Rigun the hero. Armed with one head and one butt,\nhe sets out to take back the sun!' } },
-];
-const STORY_END = [
-  { art: 'sunrise', text: { ko: '태양의 불씨가 하늘로 돌아가자\n루미나 왕국에 다시 봄이 찾아왔다.', en: 'The Sun Ember returned to the sky,\nand spring came back to Lumina.' } },
-  { art: 'warm', who: 'rigun', text: { ko: '...따뜻하다.', en: '...Warm.' } },
-  { art: 'warm', text: { ko: '하지만 리건은 여전히 팔짱을 풀지 않았다.\n이젠 그냥 이게 편하다고 한다.', en: 'But Rigun still didn\'t uncross his arms.\nApparently it\'s just comfy now.' } },
-  { art: 'flee', who: 'dg', text: { ko: '두고 보자, 리건~! 다음엔 네 핫팩을 훔쳐 주마~!!', en: 'You haven\'t seen the last of me, Rigun~! Next time I\'ll steal your hand warmers~!!' } },
-];
-
-class StoryScene {
-  constructor(pages, onDone) { this.pages = pages; this.i = 0; this.t = 0; this.c = 0; this.onDone = onDone; this.done = false; }
-  enter() { Audio2.play(this.pages === STORY_END ? 'ending' : 'title'); }
-  update() {
-    if (this.done || Transition.active) return;
-    this.t++;
-    const full = L(this.pages[this.i].text);
-    if (this.c < full.length) { this.c += 0.55; if (this.t % 4 === 0) sfx('blip'); }
-    if (Input.pressed('back') && !Input.pressed('jump')) { this.done = true; this.onDone(); return; }
-    if (Input.pressed('jump') || Input.pressed('ok')) {
-      if (this.c < full.length) this.c = full.length;
-      else if (this.i < this.pages.length - 1) { sfx('move'); this.i++; this.c = 0; if (this.pages[this.i].art !== this.pages[this.i - 1].art) this.t = 0; }
-      else { this.done = true; this.onDone(); }
-    }
-  }
-  draw(ctx) {
-    const pg = this.pages[this.i];
-    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, VW, 196); ctx.clip();
-    PANEL_ART[pg.art](ctx, this.t);
-    ctx.restore();
-    ctx.fillStyle = '#0b0910'; ctx.fillRect(0, 196, VW, VH - 196);
-    ctx.fillStyle = INK; ctx.fillRect(0, 196, VW, 2);
-    const full = L(pg.text), shown = full.slice(0, Math.floor(this.c));
-    let tx = 24;
-    if (pg.who) {
-      Text.draw(ctx, pg.who === 'rigun' ? L({ ko: '리건', en: 'Rigun' }) : L({ ko: '마왕 동규', en: 'Dounggyu' }), 24, 204, { color: pg.who === 'rigun' ? '#9cc4ff' : '#ff8090' });
-    }
-    shown.split('\n').forEach((l, i) => Text.draw(ctx, l, tx, (pg.who ? 220 : 210) + i * 15, { color: '#f6ecd2' }));
-    Text.draw(ctx, L({ ko: 'Z: 다음   X: 건너뛰기', en: 'Z: Next   X: Skip' }), VW - 6, VH - 12, { size: 9, color: '#5d566a', align: 'right' });
-  }
-}
-
-// =============================================================
-//  WORLD MAP
-// =============================================================
-const MAP_NODES = [{ x: 74, y: 170 }, { x: 178, y: 118 }, { x: 300, y: 150 }, { x: 402, y: 84 }];
-function buildWorldMap() {
-  const P = new Pix(VW, VH);
-  for (let y = 0; y < VH; y++) for (let x = 0; x < VW; x++) {
-    const n = fbm(x / 40, y / 40, 5, 3);
-    let col = n > 0.62 ? '#8fb56a' : n > 0.45 ? '#a9c97a' : n > 0.3 ? '#c7d996' : '#6fa6c8';
-    if (n <= 0.3 && n > 0.27) col = '#e9e2b8';
-    // regions: cave (dark hills) & castle (scorched)
-    const dc = Math.hypot(x - MAP_NODES[1].x, y - MAP_NODES[1].y), dk = Math.hypot(x - 360, y - 110);
-    if (n > 0.3 && dc < 60) col = n > 0.55 ? '#6a6390' : '#857ea8';
-    if (n > 0.3 && dk < 90) col = n > 0.55 ? '#6a4a52' : '#8a6a6a';
-    if (bayer(x, y) < 0.1 && n > 0.3) col = mixHex(col, '#ffffff', 0.15);
-    P.set(x, y, col);
-  }
-  // waves on water
-  for (let i = 0; i < 160; i++) { const x = (i * 131) % VW, y = (i * 71) % VH; if (fbm(x / 40, y / 40, 5, 3) < 0.27) { P.set(x, y, '#cfe8f5'); P.set(x + 1, y, '#cfe8f5'); P.set(x + 2, y + 1, '#cfe8f5'); } }
-  // forest trees near node 0
-  const R = mulberry32(3);
-  for (let i = 0; i < 70; i++) {
-    const x = 20 + R() * 130, y = 130 + R() * 120;
-    if (fbm(x / 40, y / 40, 5, 3) < 0.33 || Math.hypot(x - MAP_NODES[0].x, y - MAP_NODES[0].y) < 16) continue;
-    P.disc(x, y, 5, INK); P.disc(x, y - 1, 4, null, (px, py, dx, dy) => dy < 0 && dx < 0 ? '#7fd35b' : '#3c8233'); P.set(x, y + 5, '#45291f'); P.set(x, y + 6, INK);
-  }
-  // mountains / crystals near node 1
-  for (let i = 0; i < 10; i++) {
-    const x = 130 + R() * 100, y = 70 + R() * 70; if (Math.hypot(x - MAP_NODES[1].x, y - MAP_NODES[1].y) < 22) continue;
-    for (let k = 0; k < 10; k++) for (let d = -k; d <= k; d++) P.set(x + d, y - 10 + k, d < 0 ? '#a69fd0' : '#5d567f');
-  }
-  // castle walls & lava near node 2/3
-  for (let i = 0; i < 14; i++) { const x = 290 + R() * 160, y = 40 + R() * 150; if (Math.hypot(x - 300, y - 150) < 22 || Math.hypot(x - 402, y - 84) < 26) continue; P.disc(x, y, 2 + R() * 3, '#ff7a2e'); }
-  // parchment border
-  for (let y = 0; y < VH; y++) for (let x = 0; x < VW; x++) {
-    const e = Math.min(x, y, VW - 1 - x, VH - 1 - y);
-    if (e < 6) P.set(x, y, e < 2 ? INK : e < 4 ? '#7a5338' : '#c98f52');
-  }
-  return P.done();
-}
-
-class MapScene {
-  constructor(sel) {
-    this.sel = sel ?? Math.min(Save.data.unlocked - 1, LEVELS.length - 1);
-    this.pos = { x: MAP_NODES[this.sel].x, y: MAP_NODES[this.sel].y }; this.t = 0; this.img = buildWorldMap(); this.walking = false; this.face = 1;
-    this.menu = null;
-  }
-  enter() { Audio2.play('title'); }
-  update() {
-    this.t++;
-    if (Transition.active) return;
-    if (this.menu) { this.menu.update(); return; }
-    const tgt = MAP_NODES[this.sel];
-    const dx = tgt.x - this.pos.x, dy = tgt.y - this.pos.y, d = Math.hypot(dx, dy);
-    if (d > 1.5) { this.pos.x += dx / d * 2.2; this.pos.y += dy / d * 2.2; this.walking = true; this.face = Math.sign(dx) || this.face; return; }
-    this.pos.x = tgt.x; this.pos.y = tgt.y; this.walking = false;
-    if (Input.pressed('right') || Input.pressed('up')) { if (this.sel < Save.data.unlocked - 1 && this.sel < LEVELS.length - 1) { this.sel++; sfx('move'); } else sfx('bonk'); }
-    if (Input.pressed('left') || Input.pressed('down')) { if (this.sel > 0) { this.sel--; sfx('move'); } }
-    if (Input.pressed('jump') || (Input.pressed('ok') && !Input.pressed('pause'))) { sfx('select'); const s = this.sel; setScene(new GameScene(s), true, this.pos.x, this.pos.y); }
-    if (Input.pressed('back') && !Input.pressed('jump')) { sfx('back'); setScene(new TitleScene()); }
-  }
-  draw(ctx) {
-    ctx.drawImage(this.img, 0, 0);
-    // path between nodes (dotted)
-    for (let i = 0; i < MAP_NODES.length - 1; i++) {
-      const a = MAP_NODES[i], b = MAP_NODES[i + 1], n = Math.hypot(b.x - a.x, b.y - a.y) / 6 | 0;
-      const open = i + 1 < Save.data.unlocked;
-      for (let k = 1; k < n; k++) { const x = a.x + (b.x - a.x) * k / n, y = a.y + (b.y - a.y) * k / n + Math.sin(k / n * Math.PI) * -8; ctx.fillStyle = INK; ctx.fillRect(x - 2 | 0, y - 2 | 0, 4, 4); ctx.fillStyle = open ? '#fff3d8' : '#8b8396'; ctx.fillRect(x - 1 | 0, y - 1 | 0, 2, 2); }
-    }
-    MAP_NODES.forEach((n, i) => {
-      const open = i < Save.data.unlocked, best = Save.data.best[i];
-      ctx.fillStyle = INK; ctx.fillRect(n.x - 9, n.y - 5, 18, 10); ctx.fillRect(n.x - 7, n.y - 7, 14, 14);
-      ctx.fillStyle = !open ? '#5d566a' : best ? '#ffcf3f' : '#ff6b5e'; ctx.fillRect(n.x - 8, n.y - 4, 16, 8); ctx.fillRect(n.x - 6, n.y - 6, 12, 12);
-      ctx.fillStyle = '#ffffff'; ctx.globalAlpha = 0.5; ctx.fillRect(n.x - 6, n.y - 6, 12, 2); ctx.globalAlpha = 1;
-      Text.draw(ctx, String(i + 1), n.x, n.y - 6, { size: 9, color: INK, align: 'center' });
-      if (!open) Text.draw(ctx, '×', n.x + 10, n.y - 14, { size: 9, color: INK });
-      if (i === 3) { // throne icon: a tiny Dounggyu head
-        ctx.drawImage(CH.dg_head_p.img, n.x - 16, n.y - 50 + Math.round(Math.sin(this.t * 0.05) * 2), 32, 31);
+// A reusable snowy night backdrop (town silhouette, moon, falling snow)
+class Backdrop {
+  constructor(seed = 3, warm = 0) {
+    this.t = 0; this.warm = warm;
+    this.snow = [];
+    for (let i = 0; i < 140; i++) this.snow.push({ x: rr(0, W), y: rr(0, H), z: rr(0.2, 1), ph: rr(0, 6) });
+    const [c, x] = makeCanvas(W, H);
+    this.c = c;
+    const R = mulberry(seed);
+    // sky gradient in bands (pixel-art style, no smooth gradient)
+    const sky = warm ? ['#2a2446', '#4a3456', '#7a4a5a', '#b0645a', '#e08a5a', '#f4b46a'] : ['#0b0f26', '#111737', '#172046', '#1d2a55', '#243463', '#2b3d70'];
+    const bh = 34;
+    sky.forEach((col, i) => { x.fillStyle = col; x.fillRect(0, i * bh, W, bh + 1); });
+    // dithered band edges
+    for (let i = 1; i < sky.length; i++) for (let X = 0; X < W; X += 2) { x.fillStyle = sky[i]; x.fillRect(X + (i % 2), i * bh - 1, 1, 1); x.fillStyle = sky[i - 1]; x.fillRect(X + 1 - (i % 2), i * bh, 1, 1); }
+    x.fillStyle = sky[sky.length - 1]; x.fillRect(0, sky.length * bh, W, H);
+    // stars
+    if (!warm) for (let i = 0; i < 90; i++) { x.fillStyle = R() < 0.2 ? '#fff3b0' : '#c9d8ff'; x.fillRect(Math.floor(R() * W), Math.floor(R() * 170), 1, 1); }
+    // moon / sun
+    if (!warm) {
+      const mx = 520, my = 62;
+      for (let yy = -16; yy <= 16; yy++) for (let xx = -16; xx <= 16; xx++) {
+        const d = Math.hypot(xx, yy);
+        if (d < 15.5) { x.fillStyle = Math.hypot(xx + 5, yy - 3) < 4 || Math.hypot(xx - 6, yy + 6) < 3 ? '#d8deea' : '#f4f2e6'; x.fillRect(mx + xx, my + yy, 1, 1); }
+        else if (d < 22 && (xx + yy) % 2 === 0) { x.fillStyle = 'rgba(244,242,230,0.12)'; x.fillRect(mx + xx, my + yy, 1, 1); }
       }
-    });
-    // Rigun
-    const bob = this.walking ? -Math.abs(Math.round(Math.sin(this.t * 0.4) * 2)) : 0;
-    drawCH(ctx, this.walking ? (this.face > 0 ? 'rigun_right_g' : 'rigun_left_g') : 'rigun_front_g', this.pos.x, this.pos.y + 2 + bob);
-    // info panel
-    const lv = LEVELS[this.sel], best = Save.data.best[this.sel];
-    UI.panel(ctx, 12, 12, 210, 64);
-    Text.draw(ctx, `${L({ ko: '스테이지', en: 'Stage' })} ${this.sel + 1}`, 20, 16, { size: 9, color: '#8b6a4a' });
-    Text.draw(ctx, L(lv.name), 20, 27, { color: '#3a2a24' });
-    Text.draw(ctx, L(lv.blurb), 20, 42, { size: 9, color: '#6b4a3a' });
-    if (best) {
-      ctx.drawImage(SPR.gemIcon, 20, 57); Text.draw(ctx, `${best.gems}/${best.gemsTotal}`, 32, 56, { size: 9, color: '#3a2a24' });
-      for (let k = 0; k < 3; k++) ctx.drawImage(best.shards[k] ? SPR.shard : SPR.shardEmpty, 80 + k * 15, 55);
-      Text.draw(ctx, best.rank, 206, 52, { size: 22, color: rankColor(best.rank), outline: INK, align: 'right' });
-    } else if (lv.boss) Text.draw(ctx, L({ ko: '보스 스테이지', en: 'Boss stage' }), 20, 56, { size: 9, color: '#b82e45' });
-    Text.draw(ctx, L({ ko: '←→ 선택   Z 출발   X 타이틀', en: '←→ Select   Z Go   X Title' }), VW - 14, VH - 20, { size: 9, color: INK, align: 'right' });
-  }
-}
-const rankColor = r => ({ S: '#ffcf3f', A: '#36b5e0', B: '#5fae3c', C: '#b0876a' }[r] || '#fff');
-
-// =============================================================
-//  GAME SCENE
-// =============================================================
-class GameScene {
-  constructor(index) {
-    this.index = index; Game.load(index); this.t = 0; this.paused = false; this.psel = 0; this.dialog = null; this.results = null; this.settings = null;
-    this.card = 170; this.bossPhase = 'none'; this.endT = 0;
-    Game.onEmber = () => { this.endT = 1; };
-  }
-  enter() { Audio2.play(LEVELS[this.index].music); }
-  pauseItems() {
-    return [
-      { label: { ko: '계속하기', en: 'Resume' }, k: 'resume' },
-      { label: { ko: '체크포인트에서 다시', en: 'Retry from checkpoint' }, k: 'retry' },
-      { label: { ko: '설정', en: 'Settings' }, k: 'settings' },
-      { label: { ko: '지도로 나가기', en: 'Quit to map' }, k: 'quit' },
-    ];
-  }
-  update() {
-    this.t++;
-    if (Transition.active && this.t < 5) return;
-    if (this.results) { this.results.update(); Game.fx.update(); return; }
-    if (this.settings) { this.settings.update(); return; }
-    if (this.paused) {
-      const its = this.pauseItems();
-      if (Input.pressed('up')) { this.psel = (this.psel + its.length - 1) % its.length; sfx('move'); }
-      if (Input.pressed('down')) { this.psel = (this.psel + 1) % its.length; sfx('move'); }
-      if (Input.pressed('back') && !Input.pressed('jump') || Input.pressed('pause') && !Input.pressed('ok')) { this.paused = false; sfx('back'); return; }
-      if (Input.pressed('jump') || Input.pressed('ok')) {
-        const k = its[this.psel].k; sfx('select');
-        if (k === 'resume') this.paused = false;
-        else if (k === 'retry') { this.paused = false; const p = Game.player; if (p.state !== 'dead') { p.hp = Math.max(1, p.hp - 1); p.respawn(Game.checkpoint); } }
-        else if (k === 'settings') this.settings = new SettingsMenu(() => { this.settings = null; });
-        else if (k === 'quit') { this.paused = false; setScene(new MapScene(this.index)); }
+    } else {
+      const mx = 320, my = 236;
+      for (let yy = -30; yy <= 0; yy++) for (let xx = -30; xx <= 30; xx++) if (Math.hypot(xx, yy) < 29) { x.fillStyle = '#ffe4a0'; x.fillRect(mx + xx, my + yy, 1, 1); }
+    }
+    // far skyline
+    const layer = (base, hmin, hmax, col, winCol, lit) => {
+      let X = -10;
+      while (X < W) {
+        const w = 18 + Math.floor(R() * 34), h = hmin + Math.floor(R() * (hmax - hmin));
+        x.fillStyle = col; x.fillRect(X, base - h, w, h + 200);
+        // roof snow
+        x.fillStyle = warm ? '#f8e6d0' : '#c9d8ff'; x.fillRect(X, base - h, w, 2);
+        if (R() < 0.3) { x.fillStyle = col; x.fillRect(X + 4, base - h - 8, 3, 8); }
+        for (let wy = base - h + 6; wy < base - 6; wy += 7) for (let wx = X + 3; wx < X + w - 4; wx += 6) {
+          if (R() < lit) { x.fillStyle = winCol; x.fillRect(wx, wy, 3, 3); }
+        }
+        X += w + Math.floor(R() * 4);
       }
-      return;
-    }
-    if (this.dialog) { this.dialog.update(); Game.fx.update(); if (Game.boss) Game.boss.update(Game.level); if (this.dialog && this.dialog.done) this.dialog = null; return; }
-    if (Input.pressed('pause') && !Transition.active && !Game.cleared) { this.paused = true; this.psel = 0; sfx('pause'); return; }
-    if (this.card > 0) this.card--;
-    Game.update();
-    this.updateBoss();
-    // stage clear
-    if (Game.cleared && Game.player.st === 80) this.showResults();
-    if (this.endT > 0 && ++this.endT === 120) this.finishGame();
-  }
-  updateBoss() {
-    const B = Game.boss, p = Game.player; if (!B) return;
-    if (this.bossPhase === 'none' && p.x > B.arena.x + 70 && p.onGround && p.state === 'normal') {
-      this.bossPhase = 'intro';
-      const lv = Game.level, gx = Math.round(B.arena.x / TS);
-      for (let ty = 1; ty < 14; ty++) lv.rows[ty][gx] = '#';
-      Game.tiles = bakeLevelTiles(lv);
-      sfx('impact'); addShake(6); Audio2.stop();
-      Game.cutscene = true; p.vx = 0; p.face = 1;
-      Game.checkpoint = { x: B.arena.x + 56, y: B.floorY - p.h }; // falls during the fight respawn inside the arena
-      B.setState('intro');
-      this.bossT = 0;
-    }
-    if (this.bossPhase === 'intro') {
-      if (++this.bossT === 110) {
-        this.dialog = new Dialogue([
-          { who: 'dg', mood: 'laugh', text: { ko: '크크크... 왔구나, 리건!\n여기까지 팔짱 끼고 오다니, 대단한데?', en: 'Hehehe... So you came, Rigun!\nAll this way with your arms crossed? Impressive.' } },
-          { who: 'rigun', mood: 'shiver', text: { ko: '...불씨 내놔. 추워 죽겠으니까.', en: '...Give back the ember. I\'m freezing.' } },
-          { who: 'dg', text: { ko: '싫은데~? 이 불씨로 내 라면 끓여 먹을 거거든!', en: 'Nope~! I\'m using it to cook my ramen!' } },
-          { who: 'rigun', text: { ko: '......', en: '......' } },
-          { who: 'dg', mood: 'laugh', text: { ko: '덤벼라! 마왕 동규님의 주먹 맛을 보여주마!', en: 'Bring it! Taste the fists of the great Demon King Dounggyu!' } },
-        ], () => { this.bossPhase = 'fight'; Game.cutscene = false; B.setState('idle'); Audio2.play('boss'); sfx('roar'); addShake(8); });
-      }
-    }
-  }
-  showResults() {
-    const st = Game.stats, i = this.index;
-    const gemPct = st.gemsTotal ? st.gems / st.gemsTotal : 1, nsh = st.shards.filter(Boolean).length;
-    const score = gemPct * 40 + nsh * 15 + Math.max(0, 15 - st.deaths * 5);
-    const rank = score >= 90 ? 'S' : score >= 70 ? 'A' : score >= 50 ? 'B' : 'C';
-    const prev = Save.data.best[i];
-    const ord = r => 'CBAS'.indexOf(r);
-    const best = {
-      gems: Math.max(st.gems, prev ? prev.gems : 0), gemsTotal: st.gemsTotal,
-      shards: [0, 1, 2].map(k => st.shards[k] || (prev ? prev.shards[k] : false)),
-      time: prev ? Math.min(prev.time, st.time) : st.time,
-      rank: prev && ord(prev.rank) > ord(rank) ? prev.rank : rank,
     };
-    Save.data.best[i] = best;
-    Save.data.unlocked = Math.max(Save.data.unlocked, Math.min(LEVELS.length, i + 2));
-    Save.write();
-    this.results = new Results(st, rank, () => setScene(new MapScene(Math.min(LEVELS.length - 1, i + 1))));
+    layer(250, 40, 110, warm ? '#4a3048' : '#151b3a', warm ? '#ffd27a' : '#2a3560', warm ? 0.5 : 0.25);
+    layer(290, 30, 80, warm ? '#3a2438' : '#10142c', warm ? '#ffcf7a' : '#ffcf7a', warm ? 0.45 : 0.12);
+    // snowy ground
+    x.fillStyle = warm ? '#f8e6d0' : '#c9d8ff'; x.fillRect(0, 290, W, 70);
+    x.fillStyle = warm ? '#e8c8b0' : '#a9bdd8'; for (let i = 0; i < 120; i++) x.fillRect(Math.floor(R() * W), 292 + Math.floor(R() * 66), 2 + Math.floor(R() * 6), 1);
+    x.fillStyle = warm ? '#ffffff' : '#f4f8ff'; x.fillRect(0, 290, W, 2);
   }
-  finishGame() {
-    const st = Game.stats;
-    Save.data.best[this.index] = { gems: 0, gemsTotal: 0, shards: [true, true, true], time: st.time, rank: st.deaths === 0 ? 'S' : st.deaths < 3 ? 'A' : 'B' };
-    Save.data.cleared = true; Save.write();
-    setScene(new StoryScene(STORY_END, () => setScene(new CreditsScene())));
+  update(dt) {
+    this.t += dt;
+    for (const s of this.snow) { s.y += (10 + s.z * 20) * dt; s.x += Math.sin(this.t + s.ph) * 6 * dt * s.z; if (s.y > H) { s.y = -2; s.x = rr(0, W); } }
   }
-  draw(ctx) {
-    Game.draw(ctx);
-    this.drawHUD(ctx);
-    if (Game.boss && this.bossPhase === 'fight') Game.boss.drawHUD(ctx);
-    if (this.card > 0 && this.card < 165) {
-      const lv = LEVELS[this.index];
-      const k = this.card > 140 ? (165 - this.card) / 25 : this.card < 30 ? this.card / 30 : 1;
-      const y = Math.round(lerp(-40, 70, ease.outCubic(k)));
-      ctx.fillStyle = 'rgba(11,9,16,0.6)'; ctx.fillRect(0, y - 6, VW, 44);
-      ctx.fillStyle = '#ffe36b'; ctx.fillRect(0, y - 6, VW, 1); ctx.fillRect(0, y + 37, VW, 1);
-      Text.draw(ctx, `STAGE ${this.index + 1}`, VW / 2, y - 1, { size: 9, color: '#ffcf8a', align: 'center' });
-      Text.draw(ctx, L(lv.name), VW / 2, y + 9, { size: 22, color: '#ffffff', outline: INK, align: 'center' });
-    }
-    if (this.dialog) this.dialog.draw(ctx);
-    if (this.results) this.results.draw(ctx);
-    if (this.paused) {
-      ctx.fillStyle = 'rgba(11,9,16,0.65)'; ctx.fillRect(0, 0, VW, VH);
-      UI.darkPanel(ctx, VW / 2 - 90, 70, 180, 100);
-      Text.draw(ctx, L({ ko: '일시정지', en: 'Paused' }), VW / 2, 78, { color: '#ffe36b', outline: INK, align: 'center' });
-      UI.menu(ctx, this.pauseItems(), this.psel, VW / 2 - 66, 100, { gap: 16 });
-      Text.draw(ctx, L({ ko: '←→ 이동  Z 점프  X 박치기  공중↓ 엉덩이 찍기', en: '←→ Move  Z Jump  X Headbutt  Air↓ Butt-stomp' }), VW / 2, 200, { size: 9, color: '#c3bcc7', outline: INK, align: 'center' });
-    }
-    if (this.settings) this.settings.draw(ctx);
-  }
-  drawHUD(ctx) {
-    const p = Game.player, st = Game.stats;
-    // hearts
-    ctx.fillStyle = 'rgba(11,9,16,0.35)'; ctx.fillRect(4, 4, 14 + p.maxHp * 11, 15);
-    for (let i = 0; i < p.maxHp; i++) {
-      const full = i < p.hp, beat = full && i === p.hp - 1 && p.hp === 1 && (Engine.frame >> 4) % 2;
-      ctx.drawImage(full ? SPR.heart : SPR.heartEmpty, 9 + i * 11, 8 - (beat ? 1 : 0));
-    }
-    // gems
-    ctx.fillStyle = 'rgba(11,9,16,0.35)'; ctx.fillRect(4, 21, 50, 14);
-    ctx.drawImage(SPR.gemIcon, 8, 24);
-    Text.draw(ctx, String(st.gems).padStart(3, '0'), 20, 22, { size: 9, color: '#ffffff', outline: INK });
-    // shards
-    if (!LEVELS[this.index].boss) {
-      ctx.fillStyle = 'rgba(11,9,16,0.35)'; ctx.fillRect(VW - 56, 4, 52, 19);
-      for (let k = 0; k < 3; k++) ctx.drawImage(st.shards[k] ? SPR.shard : SPR.shardEmpty, VW - 52 + k * 16, 7);
-    }
+  draw(c) {
+    c.drawImage(this.c, 0, 0);
+    for (const s of this.snow) { c.globalAlpha = 0.4 + s.z * 0.6; c.fillStyle = this.warm ? '#fff3e0' : '#ffffff'; const z = s.z > 0.8 ? 2 : 1; c.fillRect(Math.round(s.x), Math.round(s.y), z, z); }
+    c.globalAlpha = 1;
   }
 }
 
-class Results {
-  constructor(st, rank, onDone) { this.st = st; this.rank = rank; this.onDone = onDone; this.t = 0; }
-  update() {
-    this.t++;
-    if ([40, 60, 80, 100].includes(this.t)) sfx('coin');
-    if (this.t === 130) { sfx(this.rank === 'S' ? 'gold' : 'checkpoint'); addShake(3); }
-    if (this.t > 140 && (Input.pressed('jump') || Input.pressed('ok'))) { sfx('select'); this.onDone(); this.t = -9999; }
+function drawLogo(c, x, y, t) {
+  // logo: two lines, chunky outline, frost on top
+  const line1 = 'RIGUN', line2 = 'ADVENTURE';
+  const draw = (s, yy, size, col) => {
+    c.font = `${size}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'top';
+    c.fillStyle = '#0e1024';
+    for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 3; dy++) c.fillText(s, x + dx, yy + dy);
+    c.fillStyle = '#5c79b8'; c.fillText(s, x, yy + 2);
+    c.fillStyle = col; c.fillText(s, x, yy);
+  };
+  draw(line1, y, 48, '#f4f8ff');
+  draw(line2, y + 46, 24, '#ffd166');
+  // icicles hanging from RIGUN
+  c.fillStyle = '#c4ecfb';
+  const w = measure(c, line1, 48);
+  for (let i = 0; i < 9; i++) {
+    const ix = Math.round(x - w / 2 + 10 + i * (w - 20) / 8), len = 3 + ((i * 7) % 5);
+    c.fillRect(ix, y + 44, 2, len); c.fillRect(ix, y + 44 + len, 1, 2);
   }
-  draw(ctx) {
-    const k = Math.min(1, this.t / 25);
-    ctx.fillStyle = `rgba(11,9,16,${0.6 * k})`; ctx.fillRect(0, 0, VW, VH);
-    if (this.t < 10) return;
-    const w = 240, h = 150, x = (VW - w) >> 1, y = Math.round(lerp(VH, (VH - h) / 2, ease.outBack(Math.min(1, (this.t - 10) / 30))));
-    UI.panel(ctx, x, y, w, h);
-    Text.draw(ctx, L({ ko: '스테이지 클리어!', en: 'Stage Clear!' }), VW / 2, y + 8, { color: '#b82e45', align: 'center' });
-    const st = this.st, rows = [
-      [40, L({ ko: '보석', en: 'Gems' }), `${st.gems} / ${st.gemsTotal}`],
-      [60, L({ ko: '태양 조각', en: 'Sun Shards' }), null],
-      [80, L({ ko: '시간', en: 'Time' }), fmtTime(st.time)],
-      [100, L({ ko: '쓰러짐', en: 'Falls' }), String(st.deaths)],
-    ];
-    rows.forEach(([at, label, val], i) => {
-      if (this.t < at) return;
-      const yy = y + 30 + i * 18;
-      Text.draw(ctx, label, x + 18, yy, { color: '#6b4a3a' });
-      if (val) Text.draw(ctx, val, x + 150, yy, { color: '#3a2a24', align: 'right' });
-      else for (let s = 0; s < 3; s++) ctx.drawImage(st.shards[s] ? SPR.shard : SPR.shardEmpty, x + 104 + s * 16, yy);
+  text(c, T('subtitle'), x, y + 78, { align: 'center', color: '#c9d8ff', size: 12 });
+}
+
+// ---------------------------------------------------------------- title
+class Title {
+  constructor() {
+    this.bd = new Backdrop(7);
+    this.t = 0;
+    this.build();
+    Audio_.playMusic('title');
+    this.rx = 120;
+  }
+  build() {
+    const d = Save.d;
+    const hasProgress = d.unlocked > 1 || Object.keys(d.cleared).length;
+    this.menu = new Menu([
+      { label: () => (hasProgress ? T('continue') : T('newGame')), action: () => this.start(hasProgress) },
+      { label: () => T('newGame'), hidden: !hasProgress, action: () => this.confirmNew() },
+      { label: () => T('stageSelect'), hidden: !hasProgress, action: () => Game.push(new StageSelect()) },
+      { label: () => T('options'), action: () => Game.push(new Options()) },
+      { label: () => T('credits'), action: () => Game.set(new Credits(false)) },
+    ]);
+  }
+  start(cont) {
+    if (!cont) { Game.set(new Story(() => Game.set(new Play(0)))); return; }
+    const d = Save.d;
+    const next = Math.min(d.unlocked, LEVELS.length) - 1;
+    Game.set(new Play(next));
+  }
+  confirmNew() {
+    Game.push(new Confirm(T('confirmNew'), () => { Save.reset(); Game.set(new Story(() => Game.set(new Play(0)))); }));
+  }
+  update(dt) {
+    this.t += dt; this.bd.update(dt);
+    this.menu.update(dt);
+  }
+  draw(c) {
+    this.bd.draw(c);
+    drawLogo(c, W / 2, 34, this.t);
+    // Rigun stands in the snow, shivering
+    const im = IMG.rigun_front_l;
+    if (im) {
+      const sh = Math.floor(this.t * 20) % 2 ? 1 : 0;
+      c.fillStyle = 'rgba(30,40,80,0.35)'; c.beginPath(); c.ellipse(150, 318, 26, 6, 0, 0, 7); c.fill();
+      c.drawImage(im, Math.round(150 - im.width / 2 + sh), 318 - im.height + 2);
+      // breath
+      const bt = this.t % 2.2;
+      if (bt < 1) { c.globalAlpha = 0.5 * (1 - bt); c.fillStyle = '#ffffff'; c.fillRect(Math.round(156 + bt * 14), Math.round(262 - bt * 10), 3 + Math.round(bt * 4), 2 + Math.round(bt * 3)); c.globalAlpha = 1; }
+    }
+    // Donggyu peeks from behind a building
+    const dg = IMG.dg_head;
+    if (dg) {
+      const peek = Math.max(0, Math.sin(this.t * 0.6)) ;
+      const k = clamp((peek - 0.6) / 0.4, 0, 1);
+      c.save(); c.beginPath(); c.rect(560, 180, 80, 112); c.clip();
+      c.drawImage(dg, Math.round(640 - dg.width * 0.55 * k), 200);
+      c.restore();
+    }
+    // menu
+    panel(c, W / 2 - 80, 190, 160, 116, { fill: 'rgba(22,28,62,0.92)' });
+    this.menu.draw(c, W / 2 - 50, 206, { lh: 19 });
+    text(c, T('controlsHint'), W / 2, H - 18, { align: 'center', small: true, size: 10, color: '#8f9fcf' });
+    text(c, 'v1.0', W - 8, H - 14, { align: 'right', small: true, size: 10, color: '#5a6488' });
+    if (Save.d.beaten) text(c, `${T('fishTotal')} ${Save.totalFish()}/${TOTAL_FISH}`, 8, H - 14, { small: true, size: 10, color: '#ffd166' });
+  }
+}
+
+class Confirm {
+  constructor(msg, yes) {
+    this.msg = msg; this.overlay = true;
+    this.menu = new Menu([
+      { label: () => T('no'), action: () => Game.pop() },
+      { label: () => T('yes'), action: () => { Game.pop(); yes(); } },
+    ], { back: () => Game.pop() });
+  }
+  update(dt) { this.menu.update(dt); }
+  draw(c) {
+    c.fillStyle = 'rgba(8,10,28,0.7)'; c.fillRect(0, 0, W, H);
+    panel(c, W / 2 - 150, 120, 300, 110);
+    const lines = wrap(c, this.msg, 270);
+    lines.forEach((l, i) => text(c, l, W / 2, 136 + i * 16, { align: 'center' }));
+    this.menu.draw(c, W / 2 - 20, 186, { lh: 18 });
+  }
+}
+
+// ---------------------------------------------------------------- options
+class Options {
+  constructor() {
+    this.overlay = true;
+    const s = Save.d.settings;
+    const vol = (k) => ({
+      label: () => `${T(k)}   ${'■'.repeat(Math.round(s[k] * 10))}${'□'.repeat(10 - Math.round(s[k] * 10))}`,
+      adjust: (d) => { s[k] = clamp(Math.round(s[k] * 10 + d) / 10, 0, 1); Audio_.applyVolumes(); Save.write(); if (k === 'sfx') Audio_.sfx('pickup'); },
     });
-    if (this.t >= 130) {
-      const s = this.t < 140 ? 1 + (140 - this.t) * 0.1 : 1;
-      ctx.save(); ctx.translate(x + 200, y + 70); ctx.scale(s, s);
-      Text.draw(ctx, this.rank, 0, -16, { size: 33, color: rankColor(this.rank), outline: INK, align: 'center' });
-      ctx.restore();
-      Text.draw(ctx, L({ ko: '랭크', en: 'Rank' }), x + 200, y + 34, { size: 9, color: '#8b6a4a', align: 'center' });
-    }
-    if (this.t > 140 && (this.t >> 4) % 2) Text.draw(ctx, L({ ko: 'Z  계속', en: 'Z  Continue' }), VW / 2, y + h - 18, { color: '#3a2a24', align: 'center' });
+    this.menu = new Menu([
+      vol('music'), vol('sfx'),
+      { label: () => `${T('language')}   ${s.lang === 'ko' ? '한국어' : 'English'}`, adjust: () => { s.lang = s.lang === 'ko' ? 'en' : 'ko'; Save.write(); } },
+      { label: () => `${T('screenShake')}   ${s.shake ? T('on') : T('off')}`, adjust: () => { s.shake = !s.shake; Save.write(); } },
+      { label: () => `${T('speedTimer')}   ${s.timer ? T('on') : T('off')}`, adjust: () => { s.timer = !s.timer; Save.write(); } },
+      { label: () => T('fullscreen'), action: () => toggleFullscreen() },
+      { label: () => T('back'), action: () => Game.pop() },
+    ], { back: () => Game.pop(), noDashSelect: true });
+  }
+  update(dt) { if (Input.pressed('pause')) { Game.pop(); return; } this.menu.update(dt); }
+  draw(c) {
+    c.fillStyle = 'rgba(8,10,28,0.78)'; c.fillRect(0, 0, W, H);
+    panel(c, W / 2 - 150, 70, 300, 200);
+    text(c, T('options'), W / 2, 84, { align: 'center', color: '#fff3b0' });
+    this.menu.draw(c, W / 2 - 110, 112, { lh: 20 });
+    text(c, T('optionsHint'), W / 2, 280, { align: 'center', small: true, size: 10, color: '#8f9fcf' });
   }
 }
-function fmtTime(f) { const s = Math.floor(f / 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+function toggleFullscreen() {
+  const el = document.documentElement;
+  if (!document.fullscreenElement) (el.requestFullscreen || el.webkitRequestFullscreen || (() => { })).call(el);
+  else (document.exitFullscreen || document.webkitExitFullscreen || (() => { })).call(document);
+}
 
-// =============================================================
-//  CREDITS
-// =============================================================
-class CreditsScene {
-  constructor() { this.t = 0; }
-  enter() { Audio2.play('ending'); }
-  update() {
-    this.t++;
-    if (this.t > 120 && (Input.pressed('jump') || Input.pressed('ok')) && this.y() < -this.lines().length * 16 + 120) setScene(new TitleScene());
-    else if (this.t > 120 && Input.pressed('back')) setScene(new TitleScene());
+// ---------------------------------------------------------------- stage select
+class StageSelect {
+  constructor() {
+    this.overlay = true;
+    const d = Save.d;
+    this.menu = new Menu([
+      ...LEVELS.map((L, i) => ({
+        label: () => {
+          const ok = i < d.unlocked;
+          if (!ok) return `${i + 1}. ???`;
+          const best = d.best[L.id] ? '  ' + fmtTime(d.best[L.id]) : '';
+          return `${i + 1}. ${T(L.name)}${best}`;
+        },
+        disabled: i >= d.unlocked,
+        action: () => { Game.set(new Play(i)); },
+      })),
+      { label: () => T('back'), action: () => Game.pop() },
+    ], { back: () => Game.pop() });
   }
-  lines() {
-    let gems = 0, total = 0, shards = 0;
-    for (const k in Save.data.best) { const b = Save.data.best[k]; gems += b.gems; total += b.gemsTotal; shards += b.shards.filter(Boolean).length; }
-    return [
-      ['RIGUN ADVENTURE', '#ffe36b', 22], [L({ ko: '리건의 모험', en: 'The Arms-Crossed Hero' }), '#ffffff'], ['', ''],
-      [L({ ko: '주인공 리건 & 마왕 동규', en: 'Rigun & Dounggyu' }), '#9cc4ff'], [L({ ko: '원작 캐릭터 디자인 — 만든이', en: 'Original character art — the creator' }), '#f6ecd2'], ['', ''],
-      [L({ ko: '게임 디자인 · 레벨 · 픽셀 아트 · 음악', en: 'Game design · Levels · Pixel art · Music' }), '#9cc4ff'], ['Rigun Adventure Team', '#f6ecd2'], ['', ''],
-      [L({ ko: '폰트', en: 'Font' }), '#9cc4ff'], ['Galmuri by Lee Minseo (SIL OFL 1.1)', '#f6ecd2'], ['', ''],
-      [L({ ko: '모은 보석', en: 'Gems collected' }) + `  ${gems} / ${total}`, '#7ef0ff'], [L({ ko: '태양 조각', en: 'Sun Shards' }) + `  ${shards} / 9`, '#ffcf3f'], ['', ''], ['', ''],
-      ['THE END', '#ffffff', 22], [L({ ko: '플레이해 주셔서 감사합니다!', en: 'Thank you for playing!' }), '#ffe36b'],
+  update(dt) { this.menu.update(dt); }
+  draw(c) {
+    c.fillStyle = 'rgba(8,10,28,0.78)'; c.fillRect(0, 0, W, H);
+    panel(c, W / 2 - 170, 80, 340, 180);
+    text(c, T('stageSelect'), W / 2, 94, { align: 'center', color: '#fff3b0' });
+    this.menu.draw(c, W / 2 - 130, 122, { lh: 22 });
+    const i = this.menu.i;
+    if (i < LEVELS.length && i < Save.d.unlocked) {
+      const L = LEVELS[i];
+      const n = Save.fishCount(L.id), tot = countFish(L);
+      if (tot) { c.drawImage(SPR.fish, W / 2 + 92, 236); text(c, `${n}/${tot}`, W / 2 + 110, 233, { color: '#ffd166' }); }
+    }
+  }
+}
+function countFish(L) { return L.map.join('').split('F').length - 1; }
+
+// ---------------------------------------------------------------- story
+class Story {
+  constructor(done) {
+    this.done = done;
+    this.bd = new Backdrop(11);
+    this.i = 0; this.t = 0; this.chars = 0;
+    this.pages = [
+      { k: 'story1', art: 'town' },
+      { k: 'story2', art: 'boiler' },
+      { k: 'story3', art: 'rigun' },
+      { k: 'story4', art: 'dg' },
+      { k: 'story5', art: 'rigunBack' },
     ];
+    Audio_.playMusic('title');
   }
-  y() { return VH - this.t * 0.4; }
-  draw(ctx) {
-    ctx.fillStyle = '#0b0910'; ctx.fillRect(0, 0, VW, VH);
-    const ls = this.lines(); let y = Math.max(this.y(), 40 - (ls.length - 2) * 16);
-    for (const [s, c, sz] of ls) { if (s) Text.draw(ctx, s, VW / 2, Math.round(y), { size: sz || 11, color: c, outline: INK, align: 'center' }); y += sz ? 30 : 16; }
-    // little Rigun walking along the bottom
-    const x = (this.t * 0.6) % (VW + 60) - 30;
-    drawCH(ctx, 'rigun_right_g', x, VH - 6 - Math.abs(Math.round(Math.sin(this.t * 0.25) * 2)));
+  update(dt) {
+    this.t += dt; this.bd.update(dt);
+    const s = T(this.pages[this.i].k);
+    if (this.chars < s.length) { const b = Math.floor(this.chars); this.chars += dt * 30; if (Math.floor(this.chars) !== b) Audio_.sfx('blip', 0.05); }
+    if (Input.pressed('pause')) { this.done(); return; }
+    if (Input.pressed('ok') || Input.pressed('dash')) {
+      if (this.chars < s.length) this.chars = s.length;
+      else { this.i++; this.chars = 0; this.t = 0; Audio_.sfx('menu'); if (this.i >= this.pages.length) this.done(); }
+    }
+  }
+  draw(c) {
+    const P = this.pages[this.i];
+    if (!P) return;
+    this.bd.draw(c);
+    const a = Math.min(1, this.t * 2);
+    c.globalAlpha = a;
+    // art in a framed window
+    const fx = 150, fy = 28, fw = 340, fh = 220;
+    panel(c, fx - 4, fy - 4, fw + 8, fh + 8, { fill: '#0e1024' });
+    c.save(); c.beginPath(); c.rect(fx, fy, fw, fh); c.clip();
+    c.drawImage(this.bd.c, 120, 100, fw, fh, fx, fy, fw, fh);
+    const cx = fx + fw / 2, by = fy + fh - 16;
+    if (P.art === 'town') {
+      for (let i = 0; i < 40; i++) { c.fillStyle = '#ffffff'; c.fillRect(fx + ((i * 97 + this.t * 20 * (1 + i % 3)) % fw), fy + ((i * 53 + this.t * 30 * (1 + i % 2)) % fh), 1, 1); }
+      text(c, '-12°C', fx + fw - 12, fy + 10, { align: 'right', color: '#c4ecfb', size: 24, outline: 1 });
+    } else if (P.art === 'boiler') {
+      c.fillStyle = '#2a2d3c'; c.fillRect(fx, fy, fw, fh);
+      c.fillStyle = '#3b3f52'; c.fillRect(fx, by - 10, fw, 40);
+      drawBoiler(c, cx, by, false, this.t);
+      // the switch clicking off
+      const k = Math.min(1, this.t * 1.5);
+      text(c, k < 1 ? '' : T('click'), cx + 46, by - 70, { color: '#ffd166', size: 12, outline: 1 });
+    } else if (P.art === 'rigun') {
+      const im = IMG.rigun_front_l;
+      const sh = Math.floor(this.t * 22) % 2;
+      c.drawImage(im, Math.round(cx - im.width / 2 + sh), by - im.height + 8);
+      text(c, T('brrr'), cx + 56, by - 92, { color: '#c4ecfb', size: 12, outline: 1 });
+    } else if (P.art === 'dg') {
+      const im = IMG.dg_full || IMG.dg_head;
+      const b = Math.round(Math.sin(this.t * 3) * 2);
+      c.drawImage(IMG.dg_head, Math.round(cx - IMG.dg_head.width / 2), by - 120 + b);
+      c.drawImage(IMG.dg_fist, Math.round(cx - 100), by - 64 + Math.round(Math.sin(this.t * 3 + 1) * 3));
+      c.drawImage(IMG.dg_finger, Math.round(cx + 60), by - 70 + Math.round(Math.sin(this.t * 3 + 2) * 3));
+      text(c, T('kkk'), cx + 50, by - 128, { color: '#fff3b0', size: 12, outline: 1 });
+    } else if (P.art === 'rigunBack') {
+      const im = IMG.rigun_back_l;
+      const walk = Math.abs(Math.sin(this.t * 4)) * 2;
+      c.drawImage(im, Math.round(cx - im.width / 2), Math.round(by - im.height + 8 - walk));
+    }
+    c.restore();
+    // caption
+    const s = T(P.k).slice(0, Math.floor(this.chars));
+    const lines = wrap(c, s, 440);
+    lines.forEach((l, i) => text(c, l, W / 2, 270 + i * 18, { align: 'center', outline: 1 }));
+    c.globalAlpha = 1;
+    text(c, T('skip'), W - 10, H - 16, { align: 'right', small: true, size: 10, color: '#8f9fcf' });
+    for (let i = 0; i < this.pages.length; i++) { c.fillStyle = i === this.i ? '#ffd166' : '#3a4670'; c.fillRect(W / 2 - this.pages.length * 5 + i * 10, H - 14, 6, 2); }
+  }
+}
+
+// ---------------------------------------------------------------- results
+class Results {
+  constructor(play, isBest) {
+    this.p = play; this.isBest = isBest; this.t = 0;
+    this.bd = new Backdrop(play.si + 20);
+    const last = play.si + 1 >= LEVELS.length;
+    this.menu = new Menu([
+      { label: () => T('nextStage'), action: () => this.next() },
+      { label: () => T('retryStage'), action: () => Game.set(new Play(play.si)) },
+      { label: () => T('quitTitle'), action: () => Game.set(new Title()) },
+    ]);
+    this.last = last;
+    Audio_.playMusic('title');
+  }
+  next() {
+    const n = this.p.si + 1;
+    const L = LEVELS[n];
+    if (L && L.preStory) Game.set(new Interlude(L.preStory, () => Game.set(new Play(n))));
+    else Game.set(new Play(n));
+  }
+  update(dt) { this.t += dt; this.bd.update(dt); if (this.t > 0.8) this.menu.update(dt); }
+  draw(c) {
+    this.bd.draw(c);
+    const p = this.p;
+    panel(c, W / 2 - 170, 40, 340, 270);
+    text(c, T('stageClear'), W / 2, 56, { align: 'center', color: '#a9bdd8' });
+    text(c, T(p.def.name), W / 2, 72, { align: 'center', color: '#fff3b0', size: 24, outline: 1 });
+    const rows = [
+      [T('time'), fmtTime(p.clock) + (this.isBest ? '  ★' + T('best') : '')],
+      [T('fishbread'), `${p.fishGot.size} / ${p.fishTotal}`],
+      [T('freezes'), String(p.stats.freezes)],
+      [T('enemies'), String(p.stats.kills)],
+    ];
+    rows.forEach(([a, b], i) => {
+      const k = clamp((this.t - 0.2 - i * 0.15) * 4, 0, 1);
+      c.globalAlpha = k;
+      text(c, a, W / 2 - 130, 116 + i * 22, { color: '#c9d8ff' });
+      text(c, b, W / 2 + 130, 116 + i * 22, { align: 'right', color: i === 1 && p.fishGot.size === p.fishTotal ? '#ffd166' : '#f4f8ff' });
+      c.globalAlpha = 1;
+    });
+    if (p.fishGot.size === p.fishTotal && p.fishTotal) text(c, T('allFish'), W / 2, 206, { align: 'center', color: '#ffd166', small: true, size: 10 });
+    if (this.t > 0.8) this.menu.draw(c, W / 2 - 60, 228, { lh: 20 });
+    const im = IMG.rigun_right;
+    if (im) c.drawImage(im, W / 2 + 120, 300 - im.height + Math.round(Math.abs(Math.sin(this.t * 6)) * -2));
+  }
+}
+
+class Interlude {
+  constructor(lines, done) {
+    this.bd = new Backdrop(31);
+    this.done = done;
+    this.dlg = new Dialogue(lines.map(([who, k]) => ({ who, text: T(k) })), done);
+  }
+  update(dt) { this.bd.update(dt); this.dlg.update(dt); if (Input.pressed('pause')) this.done(); }
+  draw(c) {
+    this.bd.draw(c);
+    const im = IMG.rigun_right_l;
+    if (im) c.drawImage(im, 120, 292 - im.height);
+    this.dlg.draw(c);
+  }
+}
+
+// ---------------------------------------------------------------- ending
+class Ending {
+  constructor(play) {
+    this.p = play; this.t = 0; this.i = 0; this.chars = 0;
+    this.bd = new Backdrop(5, 1);
+    this.pages = ['end1', 'end2', 'end3', 'end4'];
+    const all = Save.totalFish() >= TOTAL_FISH;
+    if (all) this.pages.push('endFish');
+    this.all = all;
+    Audio_.playMusic('ending');
+  }
+  update(dt) {
+    this.t += dt; this.bd.update(dt);
+    const s = T(this.pages[this.i]);
+    if (this.chars < s.length) this.chars += dt * 24;
+    if (Input.pressed('ok') || Input.pressed('dash')) {
+      if (this.chars < s.length) this.chars = s.length;
+      else { this.i++; this.chars = 0; Audio_.sfx('menu'); if (this.i >= this.pages.length) Game.set(new Credits(true)); }
+    }
+  }
+  draw(c) {
+    this.bd.draw(c);
+    // warm windows flicker on across the town
+    const im = IMG.rigun_back_l;
+    const key = this.pages[this.i];
+    if (key === 'endFish') {
+      const r = IMG.rigun_right_l, d = IMG.dg_head;
+      c.drawImage(r, 200, 292 - r.height);
+      c.drawImage(d, 360, 292 - d.height - 10);
+      c.drawImage(SPR.fish, 300, 230 + Math.round(Math.sin(this.t * 4) * 2));
+      c.drawImage(SPR.fish, 316, 236 + Math.round(Math.sin(this.t * 4 + 1) * 2));
+    } else if (im) {
+      c.drawImage(im, Math.round(W / 2 - im.width / 2), 300 - im.height);
+    }
+    // steam rising from chimneys
+    for (let i = 0; i < 12; i++) {
+      const x = 40 + i * 52, ph = (this.t * 0.4 + i * 0.37) % 1;
+      c.globalAlpha = 0.4 * (1 - ph); c.fillStyle = '#ffffff';
+      c.fillRect(x + Math.round(Math.sin(ph * 6 + i) * 4), 200 - Math.round(ph * 60), 3 + Math.round(ph * 4), 2 + Math.round(ph * 3));
+    }
+    c.globalAlpha = 1;
+    const s = T(key).slice(0, Math.floor(this.chars));
+    panel(c, 60, 300, W - 120, 46, { fill: 'rgba(40,26,50,0.92)' });
+    wrap(c, s, W - 150).forEach((l, i) => text(c, l, W / 2, 308 + i * 16, { align: 'center' }));
+  }
+}
+
+class Credits {
+  constructor(afterEnding) {
+    this.after = afterEnding; this.t = 0; this.bd = new Backdrop(9, afterEnding ? 1 : 0);
+    if (!afterEnding) Audio_.playMusic('title');
+    this.lines = [
+      ['h', 'RIGUN ADVENTURE'], ['s', T('subtitle')], ['', ''],
+      ['t', T('crDesign')], ['', 'Rigun Adventure Team'], ['', ''],
+      ['t', T('crChars')], ['', T('crCharsBy')], ['', ''],
+      ['t', T('crArt')], ['', T('crArtBy')], ['', ''],
+      ['t', T('crMusic')], ['', T('crMusicBy')], ['', ''],
+      ['t', T('crFont')], ['', 'Galmuri by Minseo Lee (SIL OFL 1.1)'], ['', ''],
+      ['t', T('crThanks')], ['', T('crThanksBy')], ['', ''], ['', ''],
+    ];
+    if (afterEnding) {
+      const d = Save.d;
+      let tot = 0; for (const L of LEVELS) tot += d.best[L.id] || 0;
+      this.lines.push(['t', T('yourRecord')], ['', `${T('fishbread')} ${Save.totalFish()} / ${TOTAL_FISH}`], ['', `${T('bestTotal')} ${fmtTime(tot)}`], ['', ''], ['', ''], ['h', T('theEnd')]);
+    }
+  }
+  update(dt) {
+    this.t += dt; this.bd.update(dt);
+    const speed = Input.down('ok') || Input.down('dash') ? 90 : 22;
+    this.scroll = (this.scroll || 0) + dt * speed;
+    if (Input.pressed('pause') || Input.pressed('back') || this.scroll > this.lines.length * 20 + H + 40) Game.set(new Title());
+  }
+  draw(c) {
+    this.bd.draw(c);
+    c.fillStyle = 'rgba(8,10,28,0.45)'; c.fillRect(0, 0, W, H);
+    this.lines.forEach(([k, s], i) => {
+      const y = H + 10 + i * 20 - this.scroll;
+      if (y < -30 || y > H + 10) return;
+      if (k === 'h') text(c, s, W / 2, y, { align: 'center', size: 24, color: '#ffd166', outline: 1 });
+      else if (k === 't') text(c, s, W / 2, y, { align: 'center', color: '#a9bdd8', small: true, size: 10 });
+      else text(c, s, W / 2, y, { align: 'center', color: k === 's' ? '#c9d8ff' : '#f4f8ff' });
+    });
+    const im = IMG.rigun_front;
+    if (im) c.drawImage(im, W - 60, H - im.height - 8 + (Math.floor(this.t * 20) % 2));
   }
 }

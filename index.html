@@ -3,31 +3,48 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#0b0910">
+<title>Rigun Adventure — 리건 어드벤처</title>
+<meta name="description" content="동규가 동네 보일러를 꺼버렸다. 추위를 많이 타는 리건의 한겨울 탑다운 어드벤처.">
 <link rel="icon" type="image/png" href="assets/icon.png">
-<title>Rigun Adventure - 리건의 모험</title>
-<meta name="description" content="Rigun Adventure — a fantasy pixel-art action platformer. Headbutt and butt-stomp your way to take back the Sun Ember from Demon King Dounggyu!">
 <style>
   @font-face { font-family: 'Galmuri11'; src: url('assets/fonts/Galmuri11.woff2') format('woff2'); font-display: block; }
   @font-face { font-family: 'Galmuri9'; src: url('assets/fonts/Galmuri9.woff2') format('woff2'); font-display: block; }
-  html, body { margin: 0; height: 100%; background: #0b0910; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
+  html, body { margin: 0; height: 100%; background: #05060f; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
   body { display: flex; align-items: center; justify-content: center; }
-  canvas { display: block; outline: none; }
-  #fontwarm { position: absolute; left: -999px; font-family: Galmuri11; }
-  #fontwarm2 { position: absolute; left: -999px; font-family: Galmuri9; }
+  canvas { image-rendering: pixelated; image-rendering: crisp-edges; display: block; background: #0b0f26; }
+  #touch { display: none; position: fixed; inset: 0; pointer-events: none; }
+  #touch > * { pointer-events: auto; position: absolute; border-radius: 50%; background: rgba(201, 216, 255, 0.14); border: 2px solid rgba(201, 216, 255, 0.35); }
+  #stick { left: 24px; bottom: 24px; width: 120px; height: 120px; }
+  #knob { position: absolute; left: 38px; top: 38px; width: 40px; height: 40px; border-radius: 50%; background: rgba(255, 243, 176, 0.5); }
+  #bdash { right: 24px; bottom: 34px; width: 78px; height: 78px; }
+  #bok { right: 112px; bottom: 20px; width: 56px; height: 56px; }
+  #bpause { right: 18px; top: 14px; width: 40px; height: 40px; border-radius: 10px !important; }
+  #touch span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,0.7); font: 14px 'Galmuri11', sans-serif; }
+  .ff-wait { font-family: 'Galmuri11'; position: absolute; opacity: 0; }
 </style>
 </head>
 <body>
-<canvas id="game" tabindex="0"></canvas>
-<span id="fontwarm">가</span><span id="fontwarm2">가</span>
-<script src="src/chardata.js"></script>
-<script src="src/art.js"></script>
-<script src="src/engine.js"></script>
+<canvas id="game" width="640" height="360"></canvas>
+<div id="touch">
+  <div id="stick"><div id="knob"></div></div>
+  <div id="bdash"><span>DASH</span></div>
+  <div id="bok"><span>Z</span></div>
+  <div id="bpause"><span>II</span></div>
+</div>
+<span class="ff-wait">가</span>
+<script src="src/core.js"></script>
+<script src="src/text.js"></script>
 <script src="src/audio.js"></script>
-<script src="src/game.js"></script>
+<script src="src/music.js"></script>
+<script src="src/sprites.js"></script>
+<script src="src/art.js"></script>
+<script src="src/ui.js"></script>
+<script src="src/level.js"></script>
+<script src="src/entities.js"></script>
 <script src="src/boss.js"></script>
+<script src="src/maps.js"></script>
 <script src="src/levels.js"></script>
+<script src="src/play.js"></script>
 <script src="src/scenes.js"></script>
 <script src="src/main.js"></script>
 </body>
