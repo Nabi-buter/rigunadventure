@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b0910">
+<title>Rigun Adventure - 리건의 모험</title>
+<meta name="description" content="Rigun Adventure — a fantasy pixel-art action platformer. Headbutt and butt-stomp your way to take back the Sun Ember from Demon King Dounggyu!">
+<style>
+  @font-face { font-family: 'Galmuri11'; src: url('assets/fonts/Galmuri11.woff2') format('woff2'); font-display: block; }
+  @font-face { font-family: 'Galmuri9'; src: url('assets/fonts/Galmuri9.woff2') format('woff2'); font-display: block; }
+  html, body { margin: 0; height: 100%; background: #0b0910; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; outline: none; }
+  #fontwarm { position: absolute; left: -999px; font-family: Galmuri11; }
+  #fontwarm2 { position: absolute; left: -999px; font-family: Galmuri9; }
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="0"></canvas>
+<span id="fontwarm">가</span><span id="fontwarm2">가</span>
+<script src="src/chardata.js"></script>
+<script src="src/art.js"></script>
+<script src="src/engine.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/game.js"></script>
+<script src="src/boss.js"></script>
+<script src="src/levels.js"></script>
+<script src="src/scenes.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>
